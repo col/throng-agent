@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-09
 **Task:** TA-9
-**Status:** Draft — builder check done; awaiting approval
+**Status:** Approved 2026-12-09
 **Prerequisite (done):** PR #20 moved off the `@col` GitHub Packages fork, so every
 dependency now installs from npmjs.com without a token. Released as `v0.4.0-beta.1`.
 
