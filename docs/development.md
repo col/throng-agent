@@ -10,8 +10,8 @@ This repo mostly just provides the initialise API and a thin layer over the agen
 
 | Path                    | Package                | Role |
 | ----------------------- | ---------------------- | ---- |
-| `packages/core`         | `@throng/agent-core`   | Shared init/manifest/control-API runtime. Owns the lifecycle state machine, the control HTTP API, git/setup bootstrap, generic manifest validation, boot orchestration, the process entrypoint, and the `throng-creds` credential helper and `gh` shim (`src/creds/*.sh`) that the image installs. Published to npm (public). |
-| `throng-agent`          | `throng-agent`         | The deployable all-in-one image. Wires every engine adapter into a registry and selects one per-`initialise` via `agent.platform`. Owns the single Dockerfile; runtime `CMD` runs `throng-agent/dist/index.js`. |
+| `packages/core`         | `@throng/agent-core`   | Shared init/manifest/control-API runtime. Owns the lifecycle state machine, the control HTTP API, git/setup bootstrap, generic manifest validation, boot orchestration, the process entrypoint, and the `throng-creds` credential helper and `gh` shim (`src/creds/*.sh`) that `throng-agent setup` installs. Not published: bundled into the `throng-agent` npm package by `scripts/pack-release.mjs`. |
+| `throng-agent`          | `throng-agent`         | The published npm package and the prebuilt image. Wires every engine adapter into a registry and selects one per-`initialise` via `agent.platform`, and provides the `throng-agent` CLI (`start`, `setup`). Owns the single Dockerfile; the image's `CMD` is `throng-agent`. (`/app/throng-agent/dist/index.js` in the image is a temporary legacy entrypoint for the E2B templates.) |
 | `throng-agent-claude`   | `throng-agent-claude`  | Claude Code adapter **library** over the upstream [`a2a-claude`](https://github.com/shashikanth-gs/a2a-wrapper/tree/main/a2a-claude). Exports `ClaudeEngineAdapter`; consumed by the `throng-agent` app. |
 | `throng-agent-codex`    | `throng-agent-codex`   | Codex adapter **library** over the upstream [`a2a-codex`](https://github.com/shashikanth-gs/a2a-wrapper/tree/main/a2a-codex). Exports `CodexEngineAdapter`; consumed by the `throng-agent` app. |
 
@@ -31,6 +31,11 @@ This repo mostly just provides the initialise API and a thin layer over the agen
      gemini: new GeminiEngineAdapter(),
    };
    ```
+
+4. If it brings a new third-party runtime dependency, add it to `EXTERNAL` in
+   `scripts/pack-release.mjs` and `EXPECTED_DEPS` in
+   `scripts/check-release-tarball.mjs`, so the release tarball declares it as a
+   dependency instead of bundling it.
 
 No core changes are required — routing is data-driven off the registry keys, and
 the workspace picks up any `throng-agent*` directory automatically.

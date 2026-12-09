@@ -15,8 +15,11 @@
 //   which bundling would break.
 // - The manifest is generated (throng-agent/package.json stays private, and the
 //   version is stamped here, never committed).
-// - It ships an npm-shrinkwrap.json derived from the repo lockfile, so every
-//   install gets the dependency versions CI tested.
+// - It ships an npm-shrinkwrap.json derived from the repo lockfile, so registry
+//   installs (`npm install -g throng-agent`) and the image (whose Dockerfile runs
+//   `npm ci` in the unpacked tarball) get the dependency versions CI tested.
+//   npm ignores a package's shrinkwrap when installing from a local file, so
+//   `npm install -g ./throng-agent.tgz` resolves floating versions instead.
 //
 // stdout is only the tarball's absolute path, so CI can capture it; progress goes
 // to stderr.

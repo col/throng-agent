@@ -16,7 +16,7 @@ import { Template, waitForPort } from 'e2b'
 export const template = Template()
   .fromImage('ghcr.io/col/throng-agent:0.4.0')
   .setEnvs({
-    // The defaults, written out. Build-time only under E2B: see "Running it".
+    // No effect on the agent under E2B: set runtime env in the start command (see "Running it").
     CONTROL_PORT: '8080',
     WORKSPACE_DIR: '/home/user/workspace',
     ADVERTISE_PROTOCOL: 'https',
@@ -52,7 +52,7 @@ export const template = Template()
 | --- | --- |
 | Linux (glibc) | |
 | Node.js 20 or later | |
-| `git`, `bash`, `curl`, `jq`, `flock` | `flock` is in util-linux, which most bases already have. |
+| `git`, `bash`, `curl`, `jq` | |
 | GitHub CLI (`gh`) | Agents use it for pull requests. |
 | [mise](https://mise.jdx.dev) (optional) | Agents use it to install a project's toolchains. `setup` warns if it is missing. |
 | A writable `$HOME` | `HOME` must be set. The agent keeps its config, token cache and workspace there. |
@@ -60,7 +60,7 @@ export const template = Template()
 
 ### What `setup` does
 
-- Checks that it is running as root and that `git`, `bash`, `curl`, `jq`, `flock` and `gh` are on `PATH`. If anything is missing it lists all of it and writes nothing.
+- Checks that it is running as root and that `git`, `bash`, `curl`, `jq` and `gh` are on `PATH`. If anything is missing it lists all of it and writes nothing.
 - Installs the git credential helper `/usr/local/bin/throng-creds`, which fetches short-lived GitHub tokens for the task.
 - Installs a `gh` shim at `/usr/local/bin/gh` that fetches a fresh token on every call. The real `gh` is kept as `/usr/local/bin/gh.real`.
 - Writes git's system config: the credential helper, `credential.useHttpPath`, and a rewrite of `git@github.com:` URLs to HTTPS.
