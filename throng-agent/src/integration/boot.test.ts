@@ -70,7 +70,7 @@ describe("throng-agent boot routing", () => {
       },
     });
     expect(res).toEqual({ ok: true, status: "booting" });
-    // Boot invokes the real ClaudeEngineAdapter.createA2AServer (@col/a2a-claude).
+    // Boot invokes the real ClaudeEngineAdapter.createA2AServer (a2a-claude).
     // Allow the async boot to settle, then assert it did not fail on routing/validation.
     await settle();
     const state = tr.lifecycle.status().state;

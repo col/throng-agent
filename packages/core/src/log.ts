@@ -1,7 +1,7 @@
 type Level = "INFO" | "WARN" | "ERROR";
 
 /**
- * Minimal structured logger matching the `@col/a2a-claude` SDK's line format
+ * Minimal structured logger matching the `a2a-claude` SDK's line format
  * (`[iso-ts] [LEVEL] [component] message {json}`) so wrapper and SDK output
  * interleave legibly. Dependency-free; writes to stdout/stderr.
  */

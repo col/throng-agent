@@ -433,7 +433,7 @@ This repo mostly just provides the initialise API and a thin layer over the agen
 | ----------------------- | ---------------------- | ---- |
 | `packages/core`         | `@throng/agent-core`   | Shared init/manifest/control-API runtime. Owns the lifecycle state machine, the control HTTP API, git/setup bootstrap, generic manifest validation, boot orchestration, the process entrypoint, and the `throng-creds` credential helper and `gh` shim (`src/creds/*.sh`) that the image installs. Published to npm (public). |
 | `throng-agent`          | `throng-agent`         | The deployable all-in-one image. Wires every engine adapter into a registry and selects one per-`initialise` via `agent.platform`. Owns the single Dockerfile; runtime `CMD` runs `throng-agent/dist/index.js`. |
-| `throng-agent-claude`   | `throng-agent-claude`  | Claude Code adapter **library** over [`@col/a2a-claude`](https://github.com/col/a2a-wrapper) — a temporary fork of `a2a-claude`. Exports `ClaudeEngineAdapter`; consumed by the `throng-agent` app. |
+| `throng-agent-claude`   | `throng-agent-claude`  | Claude Code adapter **library** over the upstream [`a2a-claude`](https://github.com/shashikanth-gs/a2a-wrapper/tree/main/a2a-claude). Exports `ClaudeEngineAdapter`; consumed by the `throng-agent` app. |
 | `throng-agent-codex`    | `throng-agent-codex`   | Codex adapter **library** over the upstream [`a2a-codex`](https://github.com/shashikanth-gs/a2a-wrapper/tree/main/a2a-codex). Exports `CodexEngineAdapter`; consumed by the `throng-agent` app. |
 
 ### Adding a new engine (e.g. Gemini)
@@ -469,9 +469,8 @@ npm run changeset   # record a version bump / changelog entry
 
 ### Installing
 
-The `throng-agent-claude` variant temporarily depends on `@col/a2a-claude`, published to GitHub Packages. GitHub Packages requires authentication for **all** npm downloads — even public packages — so installs need a token with `read:packages` regardless of the package's visibility:
+Every dependency comes from the public npm registry, so no token is needed:
 
 ```bash
-export GITHUB_TOKEN=$(gh auth token)
 npm ci
 ```

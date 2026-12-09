@@ -3,13 +3,12 @@
 # --- Build stage -------------------------------------------------------------
 FROM node:20-slim AS build
 WORKDIR /app
-COPY package.json package-lock.json turbo.json tsconfig.base.json .npmrc ./
+COPY package.json package-lock.json turbo.json tsconfig.base.json ./
 COPY packages/core/package.json ./packages/core/package.json
 COPY throng-agent-claude/package.json ./throng-agent-claude/package.json
 COPY throng-agent-codex/package.json ./throng-agent-codex/package.json
 COPY throng-agent/package.json ./throng-agent/package.json
-RUN --mount=type=secret,id=github_token \
-    GITHUB_TOKEN="$(cat /run/secrets/github_token)" npm ci
+RUN npm ci
 COPY packages/core ./packages/core
 COPY throng-agent-claude ./throng-agent-claude
 COPY throng-agent-codex ./throng-agent-codex

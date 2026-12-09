@@ -2,7 +2,7 @@ import { resolveAuth, type AgentResult, type Env, type FieldError, type Resolved
 import { CODEX_AUTH_SCHEMES } from "../config/credentials.js";
 
 const SANDBOX_MODES = new Set(["read-only", "workspace-write", "danger-full-access"]);
-const APPROVAL_POLICIES = new Set(["never", "on-request", "on-failure", "untrusted"]);
+const APPROVAL_POLICIES = new Set(["never", "on-failure"]);
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -44,7 +44,7 @@ export function validateCodexAgent(
     if ("approval_policy" in a && !APPROVAL_POLICIES.has(a.approval_policy as string)) {
       errors.push({
         field: "agent.approval_policy",
-        reason: "must be one of never/on-request/on-failure/untrusted",
+        reason: "must be one of never/on-failure",
       });
     }
     const authResult = resolveAuth(a, env, CODEX_AUTH_SCHEMES);

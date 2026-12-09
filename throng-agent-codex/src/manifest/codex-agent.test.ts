@@ -71,6 +71,17 @@ describe("validateCodexAgent", () => {
   it("accepts a valid approval_policy", () => {
     const r = validateCodexAgent({ agent: { approval_policy: "never" } }, {});
     expect(r.ok).toBe(true);
+    expect(validateCodexAgent({ agent: { approval_policy: "on-failure" } }, {}).ok).toBe(true);
+  });
+
+  // a2a-codex >= 2 refuses these when the agent starts, so accepting them here
+  // would turn a 400 on initialise into a boot failure after `booting`.
+  it.each(["untrusted", "on-request"])("rejects approval_policy %s, which a2a-codex refuses", (policy) => {
+    const r = validateCodexAgent({ agent: { approval_policy: policy } }, {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errors).toContainEqual({ field: "agent.approval_policy", reason: "must be one of never/on-failure" });
+    }
   });
 
   it("passes unknown agent keys through", () => {

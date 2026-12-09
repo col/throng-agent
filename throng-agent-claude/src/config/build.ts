@@ -1,4 +1,4 @@
-import { resolveConfig, type AgentConfig, type ClaudeConfig, type ClaudePermissionMode } from "@col/a2a-claude";
+import { resolveConfig, type AgentConfig, type ClaudeConfig, type ClaudePermissionMode } from "a2a-claude";
 import type { Manifest } from "@throng/agent-core";
 import type { ResolvedClaudeAgent } from "../manifest/claude-agent.js";
 
