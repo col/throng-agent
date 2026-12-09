@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-09
 **Task:** TA-9 (first step of "Publish Throng Agent to npm.js")
-**Status:** Draft — awaiting approval
+**Status:** Approved 2026-12-09
 
 ## Intent
 
