@@ -12,10 +12,13 @@
     "clean": "turbo run clean",
     "changeset": "changeset",
     "version-packages": "changeset version",
-    "release": "turbo run build && changeset publish"
+    "release": "turbo run build && changeset publish",
+    "pack:release": "node scripts/pack-release.mjs",
+    "check:release": "node scripts/check-release-tarball.mjs dist-release/throng-agent.tgz"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.0",
+    "esbuild": "^0.28.2",
     "turbo": "^2.5.0"
   },
   "packageManager": "npm@10.9.2",
