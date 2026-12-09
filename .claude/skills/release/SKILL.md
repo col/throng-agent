@@ -137,10 +137,9 @@ npm's trusted publisher can only be configured for a package that already exists
    ```bash
    P="$(mktemp -d)"
    npm install -g --prefix "$P" throng-agent@0.4.0
-   node -p "require('$P/lib/node_modules/throng-agent/node_modules/a2a-claude/package.json').version"   # must print 1.1.0
-   (cd "$P/lib/node_modules/throng-agent" && npm ls --all)                                              # must exit 0, no errors
+   node scripts/check-installed-tree.mjs "$P/lib/node_modules/throng-agent"   # from the repo root; must exit 0, "0 mismatched"
    ```
-   If `a2a-claude` is not `1.1.0` or `npm ls` reports problems, stop and tell the user: registry installs are not getting the pinned tree.
+   It compares every installed package with the package's `npm-shrinkwrap.json`. Checking a top-level dependency's version, or `npm ls`, proves nothing: the manifest pins the top level exactly, and `npm ls` accepts any tree within range. What floats without the shrinkwrap is the transitive tree (a local-tarball install, which ignores the shrinkwrap, drifted on 32 of 142 packages when measured). If it reports mismatches, stop and tell the user: registry installs are not getting the pinned tree.
 
 Image `0.4.0` is the first built through `throng-agent setup` and has not been soaked. Confirm the E2B channel as always; recommend beta first, then stable.
 
