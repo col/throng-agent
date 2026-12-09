@@ -215,7 +215,8 @@ export async function runSetup(opts: SetupOptions): Promise<SetupResult> {
   const gitConfig: [string, string][] = [
     ["credential.helper", `${CREDS_PATH} git`],
     ["credential.useHttpPath", "true"],
-    // The Dockerfile's shell quoting collapses to this: the subsection is the URL.
+    // `git config url."https://github.com/".insteadOf git@github.com:` in shell
+    // quoting: the subsection is the URL.
     ["url.https://github.com/.insteadOf", "git@github.com:"],
   ];
   for (const [key, value] of gitConfig) {
@@ -236,8 +237,11 @@ export async function runSetup(opts: SetupOptions): Promise<SetupResult> {
   //                                          including ones E2B's envd spawns, which
   //                                          are SIBLINGS of the runtime and inherit
   //                                          nothing from it
-  //   ENV GIT_TERMINAL_PROMPT=0 in the    -> everything, under `docker run` only
-  //   Dockerfile
+  //   ENV GIT_TERMINAL_PROMPT=0 in this   -> everything, under `docker run` only.
+  //   repo's throng-agent/Dockerfile         A convenience of the prebuilt image:
+  //                                          an image built from the README recipe
+  //                                          (or any npm install) does not have it,
+  //                                          and E2B's resumed runtime ignores it
   //
   // When throng-creds declines or dies — a 403, an unreachable service, an
   // unconfigured sandbox — git falls back to asking for a username. Without a TTY

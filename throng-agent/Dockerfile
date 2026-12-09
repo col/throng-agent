@@ -1,21 +1,12 @@
 # syntax=docker/dockerfile:1
 
-# --- Build stage -------------------------------------------------------------
-FROM node:20-slim AS build
-WORKDIR /app
-COPY package.json package-lock.json turbo.json tsconfig.base.json ./
-COPY packages/core/package.json ./packages/core/package.json
-COPY throng-agent-claude/package.json ./throng-agent-claude/package.json
-COPY throng-agent-codex/package.json ./throng-agent-codex/package.json
-COPY throng-agent/package.json ./throng-agent/package.json
-RUN npm ci
-COPY packages/core ./packages/core
-COPY throng-agent-claude ./throng-agent-claude
-COPY throng-agent-codex ./throng-agent-codex
-COPY throng-agent ./throng-agent
-RUN npm run build && npm prune --omit=dev
-
-# --- Runtime stage -----------------------------------------------------------
+# Built from the release tarball, not from the workspace: dist-release/throng-agent.tgz
+# must be in the build context, so run `npm run build && npm run pack:release`
+# first (CI does). The npm job publishes that same file, so the image and the npm
+# package ship identical bytes, and the image is wired by `throng-agent setup`
+# exactly as a custom image is (throng-agent/test/ubuntu.Dockerfile is that
+# recipe) — it is the living reference for the package path, not a separate
+# build of the agent.
 FROM node:20-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -46,7 +37,8 @@ RUN apt-get update \
 # Installed as `gh.real`: /usr/local/bin/gh is a shim that fetches a fresh token
 # per invocation, because GH_TOKEN cannot be refreshed once a process has
 # started. Because this image owns both names, PATH ordering cannot resolve to
-# the wrong one.
+# the wrong one. `throng-agent setup` (below) finds gh.real here and installs the
+# shim over /usr/local/bin/gh.
 ARG GH_VERSION=2.96.0
 RUN arch="$(dpkg --print-architecture)" \
  && wget -qO /tmp/gh.tar.gz \
@@ -55,71 +47,49 @@ RUN arch="$(dpkg --print-architecture)" \
  && install -m 0755 "/tmp/gh_${GH_VERSION}_linux_${arch}/bin/gh" /usr/local/bin/gh.real \
  && rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_${arch}" \
  && gh.real --version
+# throng-agent itself, from the tarball, with the dependency tree pinned to the
+# npm-shrinkwrap.json it ships. Not `npm install -g <tarball>`: npm honours a
+# package's shrinkwrap only when installing from the registry (the registry marks
+# the manifest `_hasShrinkwrap` at publish time; a local file never has it), so
+# that would give this image floating dependency versions — not the tree CI
+# tested and not what `npm install -g throng-agent` gets. Instead the tarball is
+# unpacked where `npm install -g` would have put it (tar's `package/` prefix
+# stripped), `npm ci` installs exactly the shrinkwrap (npm ci reads
+# npm-shrinkwrap.json as its lockfile, and fails if it disagrees with
+# package.json), and the bin is linked by hand, as npm would have. CI checks the
+# installed tree against the shrinkwrap. `--no-same-owner` because the build runs
+# as root and the files must not keep whatever uid the archive recorded; their
+# modes stay world-readable for E2B's uid 1000. The npm cache is dropped so it
+# does not ship in /root.
+#
+# `throng-agent setup` then wires the machine: /usr/local/bin/throng-creds, the
+# gh shim, the git system config and /etc/profile.d/throng.sh, with smoke checks.
+# Why each piece exists is documented next to the code that writes it, in
+# throng-agent/src/setup/setup.ts. It fails the build, listing what is missing,
+# if a prerequisite (git, bash, curl, jq, flock, gh) is not installed above.
+COPY dist-release/throng-agent.tgz /tmp/
+RUN root="$(npm root -g)" \
+ && mkdir "$root/throng-agent" \
+ && tar -xzf /tmp/throng-agent.tgz -C "$root/throng-agent" --strip-components=1 --no-same-owner \
+ && rm /tmp/throng-agent.tgz \
+ && cd "$root/throng-agent" \
+ && npm ci --omit=dev --no-audit --no-fund \
+ && npm cache clean --force \
+ && ln -s "$root/throng-agent/dist/cli.js" /usr/local/bin/throng-agent \
+ && throng-agent setup
+# Legacy entrypoint, TEMPORARY: the throng_e2b_templates templates start the agent
+# with `node /app/throng-agent/dist/index.js`, the path the image used when it was
+# built from the workspace. This one-line module starts the installed package
+# instead (importing its index.js starts the server). The package.json makes the
+# file an ES module so `import` parses. The path of the installed package is
+# resolved now and baked in, so the file does not depend on PATH or on which node
+# runs it. WORKDIR /app is kept only because it was always the image's working
+# directory. Remove both files, and the WORKDIR, once every throng_e2b_templates
+# template starts `throng-agent`.
+RUN mkdir -p /app/throng-agent/dist \
+ && printf '{"type":"module"}\n' > /app/throng-agent/package.json \
+ && printf 'import "%s/throng-agent/dist/index.js";\n' "$(npm root -g)" > /app/throng-agent/dist/index.js
 WORKDIR /app
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/packages/core/dist ./packages/core/dist
-COPY --from=build /app/packages/core/package.json ./packages/core/package.json
-COPY --from=build /app/throng-agent-claude/dist ./throng-agent-claude/dist
-COPY --from=build /app/throng-agent-claude/package.json ./throng-agent-claude/package.json
-COPY --from=build /app/throng-agent-codex/dist ./throng-agent-codex/dist
-COPY --from=build /app/throng-agent-codex/package.json ./throng-agent-codex/package.json
-COPY --from=build /app/throng-agent/dist ./throng-agent/dist
-COPY --from=build /app/throng-agent/package.json ./throng-agent/package.json
-# Credential plumbing. git and gh both fetch a short-lived token at the moment
-# of use via throng-creds, which reads $HOME/.throng/config.json — written by
-# POST /api/initialise before any clone.
-#
-# $HOME and not /run: this image sets no USER, so `docker run` runs it as root,
-# but E2B's envd runs the same image as uid 1000 — and /run is tmpfs owned
-# root:root 0755, so `mkdir /run/throng` is EACCES there. Pre-creating the
-# directory here would not help, because /run is mounted fresh at boot. $HOME is
-# writable without privilege under either host, and is one of the few things E2B
-# does put in the runtime's environment (HOME=/home/user).
-#
-# The git config is baked in here rather than written at initialise because it
-# is a constant. `useHttpPath` is required, not optional: without it git never
-# sends `path=`, so no request can name a repo and everything collapses to the
-# task's default scope. The helper is referenced by absolute path because git
-# invokes helpers through /bin/sh, whose PATH may not include /usr/local/bin.
-#
-# The last three are build-time smoke checks: `throng-creds git store` proves the
-# script parses and exits 0 (it is also the one mode that resolves no paths, so
-# it needs no HOME), and `gh --version` proves the shim resolves gh.real and
-# declines cleanly with no config present.
-#
-# `gh --version` reaches the cache path and so creates $HOME/.throng/cache —
-# /root/.throng/cache, since the build runs as root — and the shipped image must
-# start with nothing configured, so the rm removes it. This rm is load-bearing
-# now, unlike the /dev/shm one it replaces: BuildKit mounted /dev/shm as a fresh
-# tmpfs per RUN, so that directory could never reach a layer whether or not it
-# was removed. /root is an ordinary layer and this one would.
-RUN install -m 0755 /app/packages/core/dist/creds/throng-creds.sh /usr/local/bin/throng-creds \
- && install -m 0755 /app/packages/core/dist/creds/gh-shim.sh /usr/local/bin/gh \
- && git config --system credential.helper '/usr/local/bin/throng-creds git' \
- && git config --system credential.useHttpPath true \
- && git config --system url."https://github.com/".insteadOf git@github.com: \
- && throng-creds git store </dev/null \
- && gh --version \
- && rm -rf "${HOME:?}/.throng" \
- && printf 'export GIT_TERMINAL_PROMPT=0\n' > /etc/profile.d/throng.sh
-# The third of three places GIT_TERMINAL_PROMPT is set, and each covers a
-# different set of processes. See the ENV below for why one is not enough:
-#
-#   startControlServer()'s process.env  → the runtime and everything DESCENDED
-#                                         from it: the engine, its shells, the
-#                                         agent's `git push` an hour later
-#   /etc/profile.d/throng.sh (this)     → login shells, whoever starts them —
-#                                         including ones E2B's envd spawns, which
-#                                         are SIBLINGS of the runtime and inherit
-#                                         nothing from it
-#   ENV GIT_TERMINAL_PROMPT=0 (below)   → everything, under `docker run` only
-#
-# A file rather than another ENV because a file is read at shell startup, which
-# is after the snapshot, whereas an image ENV is applied at execve and E2B's
-# resumed runtime never saw it. This is the same reason the credentials
-# themselves live in a file. It is still not total — a non-login `bash -c` reads
-# no profile — but the blocking case needs a TTY, and a TTY means an interactive
-# shell.
 # Every ENV below is belt and braces. None of them reaches production.
 #
 # E2B's agent runtime process inherits NO image ENV and no template `setEnvs`:
@@ -129,7 +99,8 @@ RUN install -m 0755 /app/packages/core/dist/creds/throng-creds.sh /usr/local/bin
 # survives, despite the line below. `docker run` DOES inherit image ENV, which is
 # how an image-only mechanism could look verified and still be dead in
 # production. So: nothing the runtime needs may come from here. It must come
-# from a code default, from /api/initialise, or from a file.
+# from a code default, from /api/initialise, or from a file (which is what
+# `throng-agent setup` writes).
 #
 # These stay because they cost nothing and are correct for `docker run`, which is
 # how the image is exercised standalone.
@@ -139,7 +110,9 @@ RUN install -m 0755 /app/packages/core/dist/creds/throng-creds.sh /usr/local/bin
 # Without a TTY that is an immediate error; WITH one it blocks forever, and the
 # README's standalone recipe reaches in over `docker exec`. A blocked git
 # operation is the worst outcome this design has, which is why it is set three
-# times (see the profile.d note above). Under E2B this ENV does nothing at all.
+# times (see the GIT_TERMINAL_PROMPT note in throng-agent/src/setup/setup.ts).
+# Under E2B this ENV does nothing at all, and an image built from the README
+# recipe does not have it.
 ENV GIT_TERMINAL_PROMPT=0
 # CONTROL_PORT: the runtime's own default is 8080, which is what E2B gets.
 ENV CONTROL_PORT=8080
@@ -151,4 +124,4 @@ ENV CONTROL_PORT=8080
 # locale.
 ENV LANG=C.UTF-8
 EXPOSE 8080 3030
-CMD ["node", "throng-agent/dist/index.js"]
+CMD ["throng-agent"]
