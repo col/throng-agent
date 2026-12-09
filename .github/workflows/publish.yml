@@ -31,8 +31,6 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
 
       # context is the repo root (the Dockerfile COPYs the whole workspace).
-      # github_token build secret feeds the Dockerfile's `npm ci` so it can
-      # install the private @col/a2a-claude from GitHub Packages.
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -41,5 +39,3 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          secrets: |
-            github_token=${{ secrets.PACKAGES_TOKEN }}

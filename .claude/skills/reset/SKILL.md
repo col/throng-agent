@@ -50,11 +50,9 @@ This skill is **read-then-ask** about anything destructive. Never throw away wor
 
 5. **Reinstall dependencies.** A pull can move `package-lock.json`, and a stale `node_modules` is exactly the kind of thing that makes a green baseline lie. `npm ci` installs the lockfile exactly, deleting `node_modules` first.
 
-   The workspace includes `throng-agent-claude`, which depends on the **private** `@col/a2a-claude` from GitHub Packages, so any install needs a token:
    ```
-   GITHUB_TOKEN="$(gh auth token)" npm ci
+   npm ci
    ```
-   If `gh auth token` is empty, stop and report — the install will 401 on the `@col` scope and there is nothing useful to do until the user re-authenticates with `gh auth login`.
 
 6. **Run the checks.** Mirror what CI runs, in order, and stop at the first failure:
    ```
@@ -62,7 +60,6 @@ This skill is **read-then-ask** about anything destructive. Never throw away wor
    npm run typecheck
    npm test
    ```
-   These need no token — only installs do.
 
 7. **Report.**
    - **All green:** tell the user the project is reset and ready for new feature development. Include: the commit `main` is now at, whether anything was stashed (and how to recover it), whether the install changed anything, and the test count.
@@ -70,8 +67,7 @@ This skill is **read-then-ask** about anything destructive. Never throw away wor
 
 ## Notes
 
-- Only `npm install` / `npm ci` need `GITHUB_TOKEN`. Plain `npm run build|typecheck|test` read what is already in `node_modules` and work without one.
-- `git clean -fd` in step 2 will **not** remove `node_modules`, `.turbo` or `dist` (they're gitignored, and `-x` is deliberately not used). Never add `-x` to the clean — it would wipe `node_modules` and force a token'd reinstall to get back to where you were.
+- `git clean -fd` in step 2 will **not** remove `node_modules`, `.turbo` or `dist` (they're gitignored, and `-x` is deliberately not used). Never add `-x` to the clean — it would wipe `node_modules` and force a full reinstall to get back to where you were.
 - Turborepo caches build/typecheck/test results in `.turbo`, so step 6 can report `cached` for tasks whose inputs did not change. That is a real pass, not a skipped one. If the user wants everything genuinely re-run, add `--force` (e.g. `npm test -- --force`).
 - If the user is already on a clean, up-to-date `main`, steps 2–4 are no-ops. Still reinstall and run the checks — a green baseline is the point of the skill, not just the branch state.
 - This skill does not create a feature branch. It leaves the user on `main`, ready to branch when they decide what they're building.
