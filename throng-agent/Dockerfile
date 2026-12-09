@@ -66,7 +66,7 @@ RUN arch="$(dpkg --print-architecture)" \
 # gh shim, the git system config and /etc/profile.d/throng.sh, with smoke checks.
 # Why each piece exists is documented next to the code that writes it, in
 # throng-agent/src/setup/setup.ts. It fails the build, listing what is missing,
-# if a prerequisite (git, bash, curl, jq, flock, gh) is not installed above.
+# if a prerequisite (git, bash, curl, jq, gh) is not installed above.
 COPY dist-release/throng-agent.tgz /tmp/
 RUN root="$(npm root -g)" \
  && mkdir "$root/throng-agent" \

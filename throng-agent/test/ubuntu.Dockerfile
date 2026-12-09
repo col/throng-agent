@@ -15,7 +15,7 @@
 # `npm install -g` of a local tarball ignores the package's npm-shrinkwrap.json
 # (npm honours it only for registry installs), so this smoke test gets floating
 # dependency versions; CI's image test is the one that checks the pinned tree.
-# flock (util-linux) and bash are already in the base image.
+# bash is already in the base image.
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git jq gh
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs

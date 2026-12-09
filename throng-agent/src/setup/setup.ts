@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, copyFile, chmod, lstat, mkdir, open, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 
 export interface SetupOptions {
   /** Filesystem prefix, default "/". Tests use a temp dir. */
@@ -31,7 +31,10 @@ const SHIM_MARKER = "# gh shim — installed at /usr/local/bin/gh";
 // the profile, so they cannot be relative to `root`. (`root` only exists so the
 // tests can install somewhere harmless.)
 const CREDS_PATH = "/usr/local/bin/throng-creds";
-const REQUIRED_TOOLS = ["git", "bash", "curl", "jq", "flock"];
+// What git and the two installed scripts run. Not flock: throng-creds.sh locks
+// with mkdir precisely so it needs no util-linux (macOS, where the tests run,
+// has no flock), so demanding it would refuse good base images for nothing.
+const REQUIRED_TOOLS = ["git", "bash", "curl", "jq"];
 
 async function isExecutableFile(path: string): Promise<boolean> {
   try {
@@ -55,10 +58,15 @@ async function exists(path: string): Promise<boolean> {
 // Scans PATH rather than shelling out to `which`: `which` is itself a package on
 // some minimal images, and setup must work on the ones that lack it. Yields every
 // match in PATH order, because the caller may need to skip some (the gh shim).
+//
+// Yields absolute paths. A relative PATH entry is resolved against the current
+// directory, as the shell would, and must be resolved here: gh.real is a symlink
+// to one of these, and a relative target would be read relative to
+// /usr/local/bin and dangle.
 async function* findOnPath(name: string, pathVar: string | undefined): AsyncGenerator<string> {
   for (const dir of (pathVar ?? "").split(delimiter)) {
     if (!dir) continue;
-    const candidate = join(dir, name);
+    const candidate = resolve(dir, name);
     if (await isExecutableFile(candidate)) yield candidate;
   }
 }
@@ -98,21 +106,47 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<R
   });
 }
 
+// Whether two paths resolve to the same file, through any symlinks.
+async function sameFile(a: string, b: string): Promise<boolean> {
+  try {
+    const [sa, sb] = await Promise.all([stat(a), stat(b)]);
+    return sa.dev === sb.dev && sa.ino === sb.ino;
+  } catch {
+    return false;
+  }
+}
+
 type GhSource =
   | { kind: "existing-real" }
   | { kind: "move"; from: string }
   | { kind: "link"; to: string };
 
 // Where gh.real will come from, in order of preference:
-//   1. an executable gh.real already installed, which is what a re-run finds;
-//   2. a real gh at /usr/local/bin/gh, which the shim is about to replace;
+//   1. a real gh at /usr/local/bin/gh, which the shim is about to replace. It
+//      wins over an existing gh.real: on a first run there is none, and on a
+//      machine already set up a non-shim gh there can only have been put there
+//      since — say a derived image installing a newer gh over a set-up base. The
+//      shim is about to be copied over that path, so anything but moving it to
+//      gh.real would silently delete the newer gh and keep the old one;
+//   2. an executable gh.real already installed, which is what a re-run finds
+//      (step 1 then sees the shim and skips it, so re-runs converge);
 //   3. the first gh on PATH that is not the shim.
+// The shim is never accepted as gh.real at any step, whether a copy of it or a
+// symlink to it (isShim reads through links): the shim execs gh.real, so it
+// would exec itself forever — starting with the smoke check's `gh --version`,
+// which would hang the image build.
 // Never installs gh itself — that is the user's package manager's job.
 async function resolveGh(root: string, pathVar: string | undefined): Promise<GhSource | undefined> {
   const ghReal = join(root, "usr/local/bin/gh.real");
   const ghAtShimPath = join(root, "usr/local/bin/gh");
-  if (await isExecutableFile(ghReal)) return { kind: "existing-real" };
-  if ((await isExecutableFile(ghAtShimPath)) && !(await isShim(ghAtShimPath))) return { kind: "move", from: ghAtShimPath };
+  // Step 1 is skipped when /usr/local/bin/gh is gh.real under another name (a
+  // symlink or hard link to it, from an image that put both names on one
+  // binary): "moving" that would delete gh.real and link it to itself. Step 2
+  // then keeps gh.real, and the link is replaced by the shim.
+  if ((await isExecutableFile(ghAtShimPath)) && !(await isShim(ghAtShimPath)) && !(await sameFile(ghAtShimPath, ghReal))) {
+    return { kind: "move", from: ghAtShimPath };
+  }
+  if ((await isExecutableFile(ghReal)) && !(await isShim(ghReal))) return { kind: "existing-real" };
   for await (const candidate of findOnPath("gh", pathVar)) {
     if (!(await isShim(candidate))) return { kind: "link", to: candidate };
   }
@@ -177,6 +211,7 @@ export async function runSetup(opts: SetupOptions): Promise<SetupResult> {
       await rm(ghReal, { force: true });
       await symlink(target, ghReal);
     } else {
+      // rename(2) replaces an existing gh.real atomically.
       await rename(ghSource!.from, ghReal);
     }
   } else if (ghSource!.kind === "link") {
@@ -205,8 +240,12 @@ export async function runSetup(opts: SetupOptions): Promise<SetupResult> {
   // sends `path=`, so no request can name a repo and everything collapses to the
   // task's default scope. The helper is referenced by absolute path because git
   // invokes helpers through /bin/sh, whose PATH may not include /usr/local/bin.
-  // --replace-all (rather than a plain set or --add) is what makes a re-run leave
-  // exactly one of each.
+  // --replace-all with a value pattern matching only our own value (rather than a
+  // plain set, --add, or --replace-all alone) is what makes a re-run leave
+  // exactly one of each while leaving every other value of the same key alone. A
+  // base image's `url.https://github.com/.insteadOf = ssh://git@github.com/` is
+  // the same key with a different value; a bare --replace-all would wipe it.
+  // When nothing matches, git appends ours.
   const gitEnv: NodeJS.ProcessEnv = { ...env };
   if (root !== "/") {
     await mkdir(join(root, "etc"), { recursive: true });
@@ -220,7 +259,10 @@ export async function runSetup(opts: SetupOptions): Promise<SetupResult> {
     ["url.https://github.com/.insteadOf", "git@github.com:"],
   ];
   for (const [key, value] of gitConfig) {
-    const result = await run(toolPaths.get("git")!, ["config", "--system", "--replace-all", key, value], gitEnv);
+    // git reads the pattern as a POSIX extended regex, so the dots in our values
+    // are escaped and the pattern anchored: it matches our exact value only.
+    const exactValue = `^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
+    const result = await run(toolPaths.get("git")!, ["config", "--system", "--replace-all", key, value, exactValue], gitEnv);
     if (result.code !== 0) {
       log(`Could not write git config ${key}: ${result.output}`);
       return { ok: false, missing: [], warnings };

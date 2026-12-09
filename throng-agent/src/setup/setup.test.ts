@@ -1,12 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync, chmodSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { runSetup, type SetupResult } from "./setup.js";
 
 const ASSETS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../packages/core/src/creds");
+
+const SHIM = readFileSync(join(ASSETS_DIR, "gh-shim.sh"), "utf8");
 
 // Real binaries are found on the test process's own PATH, once, so a test's PATH
 // can be a directory that holds exactly what that test declares present.
@@ -68,7 +70,15 @@ function sandbox(present: string[], fake: string[] = []): Sandbox {
   };
 }
 
-const ALL_TOOLS = ["git", "bash", "curl", "jq", "flock"];
+// No flock: throng-creds.sh locks with mkdir, so setup must not demand it.
+const ALL_TOOLS = ["git", "bash", "curl", "jq"];
+
+// An executable script at `path`, parents created.
+function writeExecutable(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content);
+  chmodSync(path, 0o755);
+}
 
 describe("runSetup", () => {
   it("refuses when not root", async () => {
@@ -84,7 +94,7 @@ describe("runSetup", () => {
     const sb = sandbox(GIT_MANDATORY);
     const result = await sb.run();
     expect(result.ok).toBe(false);
-    expect(result.missing).toEqual(["curl", "jq", "flock", "gh"]);
+    expect(result.missing).toEqual(["curl", "jq", "gh"]);
     expect(existsSync(join(sb.root, "usr/local/bin"))).toBe(false);
     expect(existsSync(join(sb.root, "etc"))).toBe(false);
   });
@@ -134,6 +144,88 @@ describe("runSetup", () => {
     expect(readFileSync(join(binDir, "gh"), "utf8")).toBe(readFileSync(join(ASSETS_DIR, "gh-shim.sh"), "utf8"));
   });
 
+  it("replaces gh.real with a real gh found at /usr/local/bin/gh", async () => {
+    // A derived image that installs a newer gh at /usr/local/bin/gh on top of an
+    // image already set up: the new gh must become gh.real, not be deleted.
+    const sb = sandbox(ALL_TOOLS);
+    const binDir = join(sb.root, "usr/local/bin");
+    writeExecutable(join(binDir, "gh.real"), "#!/bin/sh\necho old-gh\n");
+    writeExecutable(join(binDir, "gh"), "#!/bin/sh\necho new-gh\n");
+    const result = await sb.run();
+    expect(result.ok).toBe(true);
+    expect(readFileSync(join(binDir, "gh.real"), "utf8")).toContain("new-gh");
+    expect(readFileSync(join(binDir, "gh"), "utf8")).toBe(SHIM);
+  });
+
+  it("is idempotent after moving a real gh to gh.real", async () => {
+    const sb = sandbox(ALL_TOOLS);
+    const binDir = join(sb.root, "usr/local/bin");
+    writeExecutable(join(binDir, "gh"), "#!/bin/sh\necho real-gh\n");
+    expect((await sb.run()).ok).toBe(true);
+    expect((await sb.run()).ok).toBe(true);
+    expect(readFileSync(join(binDir, "gh.real"), "utf8")).toContain("real-gh");
+    expect(readFileSync(join(binDir, "gh"), "utf8")).toBe(SHIM);
+  });
+
+  it("re-points a symlinked /usr/local/bin/gh at its target", async () => {
+    // A relative link, which would dangle if it were renamed to gh.real as is.
+    const sb = sandbox(ALL_TOOLS);
+    const binDir = join(sb.root, "usr/local/bin");
+    const target = join(sb.root, "opt/gh/bin/gh");
+    writeExecutable(target, "#!/bin/sh\necho linked-gh\n");
+    mkdirSync(binDir, { recursive: true });
+    symlinkSync("../../../opt/gh/bin/gh", join(binDir, "gh"));
+    const result = await sb.run();
+    expect(result.ok).toBe(true);
+    expect(realpathSync(join(binDir, "gh.real"))).toBe(realpathSync(target));
+    expect(lstatSync(join(binDir, "gh")).isSymbolicLink()).toBe(false);
+    expect(readFileSync(join(binDir, "gh"), "utf8")).toBe(SHIM);
+    expect(readFileSync(target, "utf8")).toContain("linked-gh");
+  });
+
+  it("keeps gh.real when /usr/local/bin/gh links to it", async () => {
+    // Moving that link would delete gh.real and leave it pointing at itself.
+    const sb = sandbox(ALL_TOOLS);
+    const binDir = join(sb.root, "usr/local/bin");
+    writeExecutable(join(binDir, "gh.real"), "#!/bin/sh\necho real-gh\n");
+    symlinkSync("gh.real", join(binDir, "gh"));
+    const result = await sb.run();
+    expect(result.ok).toBe(true);
+    expect(lstatSync(join(binDir, "gh.real")).isFile()).toBe(true);
+    expect(readFileSync(join(binDir, "gh.real"), "utf8")).toContain("real-gh");
+    expect(readFileSync(join(binDir, "gh"), "utf8")).toBe(SHIM);
+  });
+
+  it("replaces a gh.real that is a copy of the shim", async () => {
+    // Kept, it would make the smoke check's `gh --version` exec itself forever.
+    const sb = sandbox(ALL_TOOLS, ["gh"]);
+    const binDir = join(sb.root, "usr/local/bin");
+    writeExecutable(join(binDir, "gh.real"), SHIM);
+    const result = await sb.run();
+    expect(result.ok).toBe(true);
+    expect(realpathSync(join(binDir, "gh.real"))).toBe(realpathSync(join(sb.bin, "gh")));
+  });
+
+  it("never keeps a gh.real that links to the shim", async () => {
+    const sb = sandbox(ALL_TOOLS);
+    const binDir = join(sb.root, "usr/local/bin");
+    writeExecutable(join(binDir, "gh"), SHIM);
+    symlinkSync(join(binDir, "gh"), join(binDir, "gh.real"));
+    const result = await sb.run();
+    expect(result.ok).toBe(false);
+    expect(result.missing).toEqual(["gh"]);
+  });
+
+  it("links gh.real by absolute path when PATH has a relative entry", async () => {
+    const sb = sandbox(ALL_TOOLS, ["gh"]);
+    sb.env.PATH = relative(process.cwd(), sb.bin);
+    const result = await sb.run();
+    expect(result.ok).toBe(true);
+    const link = readlinkSync(join(sb.root, "usr/local/bin/gh.real"));
+    expect(link.startsWith("/")).toBe(true);
+    expect(realpathSync(link)).toBe(realpathSync(join(sb.bin, "gh")));
+  });
+
   it("never treats the shim as the real gh", async () => {
     const sb = sandbox(ALL_TOOLS);
     const binDir = join(sb.root, "usr/local/bin");
@@ -157,6 +249,22 @@ describe("runSetup", () => {
     expect(get("credential.helper")).toEqual(["/usr/local/bin/throng-creds git"]);
     expect(get("credential.useHttpPath")).toEqual(["true"]);
     expect(get('url.https://github.com/.insteadOf')).toEqual(["git@github.com:"]);
+  });
+
+  it("keeps a different existing value of the insteadOf key", async () => {
+    const sb = sandbox(ALL_TOOLS, ["gh"]);
+    mkdirSync(join(sb.root, "etc"));
+    writeFileSync(join(sb.root, "etc/gitconfig"), '[url "https://github.com/"]\n\tinsteadOf = ssh://git@github.com/\n');
+    expect((await sb.run()).ok).toBe(true);
+    expect((await sb.run()).ok).toBe(true);
+    const values = execFileSync(
+      realBinary("git"),
+      ["config", "--file", join(sb.root, "etc/gitconfig"), "--get-all", "url.https://github.com/.insteadOf"],
+      { encoding: "utf8" },
+    )
+      .trim()
+      .split("\n");
+    expect(values).toEqual(["ssh://git@github.com/", "git@github.com:"]);
   });
 
   it("writes the login-shell profile", async () => {
