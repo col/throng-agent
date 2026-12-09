@@ -1,4 +1,4 @@
-import { createA2AServer, type AgentConfig, type ServerHandle as ClaudeServerHandle } from "@col/a2a-claude";
+import { createA2AServer, type AgentConfig, type ServerHandle as ClaudeServerHandle } from "a2a-claude";
 import type { AgentResult, EngineAdapter, Env, Manifest, ServerHandle } from "@throng/agent-core";
 import { applyAuth, log } from "@throng/agent-core";
 import { buildAgentConfig } from "./config/build.js";
