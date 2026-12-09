@@ -144,3 +144,7 @@ vite.config.ts.timestamp-*
 
 # Turborepo local cache
 .turbo/
+
+# Release tarball (scripts/pack-release.mjs) and its staging dir
+dist-release/
+.pack/

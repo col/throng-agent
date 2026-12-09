@@ -1,16 +1,48 @@
+# The name is what the release skill passes to `gh run list --workflow`.
 name: Publish image
 on:
   push:
     tags: ["v*"]
 
+# One tarball per release: `pack` builds dist-release/throng-agent.tgz once, with
+# the tag's version stamped in, and both `image` and `npm` consume that artifact.
+# So the image and the npm package ship byte-identical files, and
+# `throng-agent --version` in the image reports the tag.
 jobs:
-  publish:
+  pack:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: "20", cache: "npm" }
+      - run: npm ci
+      - run: npm run build
+      # v1.2.3 -> 1.2.3. pack-release rejects anything that is not semver, so a
+      # malformed tag fails here, before anything is published.
+      - run: npm run pack:release -- --version "${GITHUB_REF_NAME#v}"
+      - run: npm run check:release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-release
+          path: dist-release/
+          if-no-files-found: error
+
+  image:
+    needs: pack
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v5
+
+      # The Dockerfile COPYs dist-release/throng-agent.tgz from the build context.
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-release
+          path: dist-release/
 
       - uses: docker/setup-buildx-action@v3
 
@@ -30,7 +62,8 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
 
-      # context is the repo root (the Dockerfile COPYs the whole workspace).
+      # context is the repo root, where the downloaded dist-release/ sits
+      # (.dockerignore keeps node_modules and .git out of it).
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -39,3 +72,45 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  # Publishes with npm trusted publishing (OIDC, hence id-token: write and no
+  # token secret), which needs npm >= 11.5. Gated on a repository variable: until
+  # the trusted publisher is configured on npmjs.com, a tag still builds the image
+  # and the tarball artifact and this job is skipped rather than failing on auth.
+  npm:
+    needs: pack
+    if: vars.NPM_TRUSTED_PUBLISHING == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      # No registry-url: that writes an .npmrc expecting a NODE_AUTH_TOKEN, and
+      # trusted publishing needs no token. The default registry is npmjs.
+      - uses: actions/setup-node@v5
+        with: { node-version: "24" }
+      - run: npm install -g npm@11
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-release
+          path: dist-release/
+
+      # Re-running a release (or re-pushing its tag) must not fail on a version
+      # npm already has: versions are immutable there, so it is already done.
+      # The dist-tag follows semver: a prerelease (1.2.3-beta.1) goes to `beta`, so
+      # `npm install -g throng-agent` only ever gets a stable release. The tarball
+      # path is ./-prefixed because npm reads a bare dir/file.tgz as GitHub
+      # shorthand.
+      - name: Publish
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          if [ "$(npm view "throng-agent@$V" version 2>/dev/null)" = "$V" ]; then
+            echo "throng-agent@$V is already published; nothing to do."
+            exit 0
+          fi
+          case "$V" in
+            *-*) TAG=beta ;;
+            *) TAG=latest ;;
+          esac
+          npm publish ./dist-release/throng-agent.tgz --access public --provenance --tag "$TAG"

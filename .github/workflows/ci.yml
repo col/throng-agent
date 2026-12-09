@@ -12,17 +12,127 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: "20", cache: "npm" }
       - run: npm ci
+      # The README's links, its build-your-own-image recipe against
+      # throng-agent/test/ubuntu.Dockerfile (which the package job builds), the
+      # docs/ reference sections and LICENSE. See scripts/check-docs.mjs.
+      - run: npm run check:docs
       - run: npm run build
-      # The Dockerfile installs /usr/local/bin/throng-creds and /usr/local/bin/gh
-      # from packages/core/dist/creds. Nothing but the `cp && chmod` tail of
-      # core's build script puts them there, and tsc ignores .sh files entirely —
-      # so losing that line breaks the image while leaving build, typecheck and
-      # test green. This is the only place that notices, and it costs nothing.
+      # `throng-agent setup` installs /usr/local/bin/throng-creds and
+      # /usr/local/bin/gh from the dist/creds/ next to cli.js. In the release
+      # tarball pack-release puts them there and check:release (the `package`
+      # job) verifies it; in a repo build only the `cp && chmod` tail of
+      # throng-agent's build script does, and tsc ignores .sh files entirely — so
+      # losing that line breaks `node throng-agent/dist/cli.js setup` while
+      # leaving build, typecheck and test green. This is the only place that
+      # notices, and it costs nothing.
       - name: Verify the creds scripts shipped in dist
         run: |
-          for f in packages/core/dist/creds/throng-creds.sh packages/core/dist/creds/gh-shim.sh; do
+          for f in throng-agent/dist/creds/throng-creds.sh throng-agent/dist/creds/gh-shim.sh; do
             [ -f "$f" ] || { echo "::error::$f is missing from the build output"; exit 1; }
             [ -x "$f" ] || { echo "::error::$f is not executable"; exit 1; }
           done
       - run: npm run typecheck
       - run: npm test
+
+  # What ships: the release tarball, installed the three ways it is used — a plain
+  # global install, the README's recipe on a non-Node base, and the prebuilt image
+  # — plus setup refusing a machine that lacks prerequisites. Separate from
+  # build-test because it needs Docker (ubuntu-latest has it) and is slow. The
+  # tarball is stamped 0.0.0-dev here; publish.yml stamps the tag's version.
+  #
+  # Every wait for /healthz is curl's own retry loop, bounded at about 30 s:
+  # --retry-all-errors also retries the connection resets docker's port proxy
+  # gives while the server inside is still starting.
+  package:
+    runs-on: ubuntu-latest
+    # A hung apt or npm step would otherwise hold the runner for six hours.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: "20", cache: "npm" }
+      - run: npm ci
+      - run: npm run build
+      - run: npm run pack:release
+      - run: npm run check:release
+
+      # Outside the repo and without Docker: the bin, the stamped version, and a
+      # server that answers. The tarball path is ./-prefixed because npm reads a
+      # bare dir/file.tgz as GitHub shorthand. No dependency-version check here:
+      # npm ignores the shrinkwrap of a local tarball, so this tree floats by
+      # design (dozens of transitive packages differ from the shrinkwrap), and
+      # the top-level dependencies are pinned exactly by the manifest anyway. The
+      # image test checks the pinned tree.
+      - name: Install test
+        run: |
+          P="$(mktemp -d)"
+          npm install -g --prefix "$P" ./dist-release/throng-agent.tgz
+          v="$("$P/bin/throng-agent" --version)"
+          [ "$v" = 0.0.0-dev ] || { echo "::error::throng-agent --version printed '$v', expected 0.0.0-dev"; exit 1; }
+          CONTROL_PORT=18080 "$P/bin/throng-agent" &
+          pid=$!
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --retry-max-time 30 localhost:18080/healthz \
+            || { echo "::error::throng-agent never answered /healthz"; kill "$pid"; exit 1; }
+          echo
+          kill "$pid"
+
+      # The README recipe (ubuntu:24.04, NodeSource Node 22, apt prerequisites,
+      # npm install -g, setup) builds, runs on its own CMD and answers. The Node
+      # check matters because a failed NodeSource download would not fail the
+      # build — `curl | bash` only sees bash's exit — and apt would then quietly
+      # install Ubuntu's own nodejs 18.
+      - name: Smoke test on a non-Node base (README recipe)
+        run: |
+          docker build -f throng-agent/test/ubuntu.Dockerfile -t smoke .
+          docker run --rm smoke node -e 'const m = +process.versions.node.split(".")[0]; console.log(process.version); process.exit(m >= 20 ? 0 : 1)' \
+            || { echo "::error::the recipe installed Node < 20"; exit 1; }
+          docker run -d --name smoke -p 18080:8080 smoke
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --retry-max-time 30 localhost:18080/healthz \
+            || { echo "::error::the README recipe image never answered /healthz"; docker logs smoke; exit 1; }
+          echo
+          docker rm -f smoke
+
+      - name: Setup refuses an image missing prerequisites
+        run: |
+          docker build -f throng-agent/test/bare.Dockerfile -t bare .
+          if out="$(docker run --rm bare throng-agent setup 2>&1)"; then
+            echo "$out"
+            echo "::error::throng-agent setup exited 0 on an image without jq and gh"
+            exit 1
+          fi
+          echo "$out"
+          for tool in jq gh; do
+            grep -qw "$tool" <<<"$out" || { echo "::error::setup's refusal does not name $tool"; exit 1; }
+          done
+
+      # The prebuilt image: the stamped version; the dependency tree is exactly the
+      # shrinkwrap (the Dockerfile's `npm ci` is what pins it, and a local-tarball
+      # `npm install -g` would not — see the Dockerfile); its own CMD answers; and
+      # the legacy `node /app/throng-agent/dist/index.js` the E2B templates still
+      # use answers too, as uid 1000 because that is how E2B's envd runs it.
+      #
+      # `npm ls` proves the tree is complete and satisfies every range, but not
+      # that it is the pinned one, so scripts/check-installed-tree.mjs (mounted
+      # in, as it is not part of the package) compares every installed package
+      # with its shrinkwrap entry.
+      - name: Image test
+        run: |
+          docker build -f throng-agent/Dockerfile -t img .
+          v="$(docker run --rm img throng-agent --version)"
+          [ "$v" = 0.0.0-dev ] || { echo "::error::image throng-agent --version printed '$v', expected 0.0.0-dev"; exit 1; }
+          docker run --rm img sh -c 'cd "$(npm root -g)/throng-agent" && npm ls --omit=dev --all >/dev/null' \
+            || { echo "::error::npm ls found the image's installed tree incomplete or invalid"; exit 1; }
+          docker run --rm -v "$PWD/scripts/check-installed-tree.mjs:/tmp/check-installed-tree.mjs:ro" img \
+            sh -c 'node /tmp/check-installed-tree.mjs "$(npm root -g)/throng-agent"' \
+            || { echo "::error::the image's dependency tree is not the shrinkwrap's"; exit 1; }
+          docker run -d --name img-cmd -p 18082:8080 img
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --retry-max-time 30 localhost:18082/healthz \
+            || { echo "::error::the image's CMD never answered /healthz"; docker logs img-cmd; exit 1; }
+          echo
+          docker run -d --name img-legacy --user 1000 -p 18081:8080 img node /app/throng-agent/dist/index.js
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --retry-max-time 30 localhost:18081/healthz \
+            || { echo "::error::node /app/throng-agent/dist/index.js never answered /healthz"; docker logs img-legacy; exit 1; }
+          echo
+          docker rm -f img-cmd img-legacy

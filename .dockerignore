@@ -1,0 +1,7 @@
+# Build context for throng-agent/Dockerfile and throng-agent/test/*.Dockerfile,
+# which is the repo root. Those builds COPY only dist-release/throng-agent.tgz, so
+# dist-release must NOT be excluded; the rest is just bulk not worth sending.
+node_modules
+**/node_modules
+.git
+.turbo
