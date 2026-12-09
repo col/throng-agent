@@ -12,6 +12,10 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: "20", cache: "npm" }
       - run: npm ci
+      # The README's links, its build-your-own-image recipe against
+      # throng-agent/test/ubuntu.Dockerfile (which the package job builds), the
+      # docs/ reference sections and LICENSE. See scripts/check-docs.mjs.
+      - run: npm run check:docs
       - run: npm run build
       # `throng-agent setup` installs /usr/local/bin/throng-creds and
       # /usr/local/bin/gh from the dist/creds/ next to cli.js. In the release

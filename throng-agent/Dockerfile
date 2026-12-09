@@ -108,9 +108,10 @@ WORKDIR /app
 # GIT_TERMINAL_PROMPT: when throng-creds declines or dies — a 403, an unreachable
 # service, an unconfigured sandbox — git falls back to asking for a username.
 # Without a TTY that is an immediate error; WITH one it blocks forever, and the
-# README's standalone recipe reaches in over `docker exec`. A blocked git
-# operation is the worst outcome this design has, which is why it is set three
-# times (see the GIT_TERMINAL_PROMPT note in throng-agent/src/setup/setup.ts).
+# standalone recipe in docs/development.md reaches in over `docker exec`. A
+# blocked git operation is the worst outcome this design has, which is why it is
+# set three times (see the GIT_TERMINAL_PROMPT note in
+# throng-agent/src/setup/setup.ts).
 # Under E2B this ENV does nothing at all, and an image built from the README
 # recipe does not have it.
 ENV GIT_TERMINAL_PROMPT=0

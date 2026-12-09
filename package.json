@@ -14,7 +14,8 @@
     "version-packages": "changeset version",
     "release": "turbo run build && changeset publish",
     "pack:release": "node scripts/pack-release.mjs",
-    "check:release": "node scripts/check-release-tarball.mjs dist-release/throng-agent.tgz"
+    "check:release": "node scripts/check-release-tarball.mjs dist-release/throng-agent.tgz",
+    "check:docs": "node scripts/check-docs.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.0",
