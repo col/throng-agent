@@ -47,6 +47,9 @@ try {
     if (manifest.name !== "throng-agent") fail(`name is ${JSON.stringify(manifest.name)}, expected "throng-agent"`);
     if (!/^\d+\.\d+\.\d+(-.+)?$/.test(manifest.version ?? "")) fail(`version ${JSON.stringify(manifest.version)} is not semver`);
     if (manifest.bin?.["throng-agent"] !== "./dist/cli.js") fail(`bin.throng-agent is ${JSON.stringify(manifest.bin?.["throng-agent"])}, expected "./dist/cli.js"`);
+    // dist/ is ESM; without "type": "module" node would load it as CommonJS and fail.
+    if (manifest.type !== "module") fail(`type is ${JSON.stringify(manifest.type)}, expected "module"`);
+    if (manifest.publishConfig?.access !== "public") fail(`publishConfig.access is ${JSON.stringify(manifest.publishConfig?.access)}, expected "public"`);
     if (manifest.license !== "MIT") fail(`license is ${JSON.stringify(manifest.license)}, expected "MIT"`);
     if (manifest.engines?.node !== ">=20") fail(`engines.node is ${JSON.stringify(manifest.engines?.node)}, expected ">=20"`);
     if ("private" in manifest) fail("manifest has a private field (npm publish would refuse it)");

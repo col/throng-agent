@@ -167,6 +167,9 @@ try {
     repository: { type: "git", url: "git+https://github.com/col/throng-agent.git", directory: "throng-agent" },
     homepage: "https://github.com/col/throng-agent#readme",
     keywords: ["a2a", "agent", "claude-code", "codex", "sandbox", "e2b"],
+    // Unscoped packages publish publicly anyway; stated so the intent survives a
+    // future move to a scope, where npm's default is restricted.
+    publishConfig: { access: "public" },
     dependencies: dependencyRanges(),
   };
   writeFileSync(join(STAGE, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
