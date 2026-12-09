@@ -251,6 +251,22 @@ describe("runSetup", () => {
     expect(get('url.https://github.com/.insteadOf')).toEqual(["git@github.com:"]);
   });
 
+  it("leaves throng-creds the only system credential helper", async () => {
+    // A base image's own helper would run first and answer with whatever it
+    // stored, and a `store` helper writes throng-creds' tokens to disk.
+    const sb = sandbox(ALL_TOOLS, ["gh"]);
+    mkdirSync(join(sb.root, "etc"));
+    writeFileSync(join(sb.root, "etc/gitconfig"), "[credential]\n\thelper = store\n\thelper = cache\n\tuseHttpPath = false\n");
+    expect((await sb.run()).ok).toBe(true);
+    expect((await sb.run()).ok).toBe(true);
+    const get = (key: string) =>
+      execFileSync(realBinary("git"), ["config", "--file", join(sb.root, "etc/gitconfig"), "--get-all", key], { encoding: "utf8" })
+        .trim()
+        .split("\n");
+    expect(get("credential.helper")).toEqual(["/usr/local/bin/throng-creds git"]);
+    expect(get("credential.useHttpPath")).toEqual(["true"]);
+  });
+
   it("keeps a different existing value of the insteadOf key", async () => {
     const sb = sandbox(ALL_TOOLS, ["gh"]);
     mkdirSync(join(sb.root, "etc"));

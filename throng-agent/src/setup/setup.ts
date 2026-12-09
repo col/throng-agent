@@ -240,29 +240,41 @@ export async function runSetup(opts: SetupOptions): Promise<SetupResult> {
   // sends `path=`, so no request can name a repo and everything collapses to the
   // task's default scope. The helper is referenced by absolute path because git
   // invokes helpers through /bin/sh, whose PATH may not include /usr/local/bin.
-  // --replace-all with a value pattern matching only our own value (rather than a
-  // plain set, --add, or --replace-all alone) is what makes a re-run leave
-  // exactly one of each while leaving every other value of the same key alone. A
-  // base image's `url.https://github.com/.insteadOf = ssh://git@github.com/` is
-  // the same key with a different value; a bare --replace-all would wipe it.
-  // When nothing matches, git appends ours.
+  // Each key is written with --replace-all (never a plain set or --add), which is
+  // what makes a re-run leave exactly one of our values. The keys differ in what
+  // happens to values that are not ours:
+  //
+  //   credential.helper, credential.useHttpPath: replaced outright. throng-creds
+  //     must be the ONLY system helper. git asks helpers in order and stops at
+  //     the first that answers, so a base image's `store` would get every token
+  //     throng-creds hands out written in plain text to ~/.git-credentials and
+  //     then serve it ahead of throng-creds — stale after expiry, and across
+  //     tasks after a /api/prepare snapshot; a `cache` daemon survives snapshots
+  //     the same way. docs/manifest.md promises that throng-creds is the only
+  //     helper. useHttpPath is a single boolean, so ours is the only value.
+  //   url.https://github.com/.insteadOf: only our value is replaced, via a value
+  //     pattern matching it exactly. Other values of the key are independent
+  //     rewrites — a base image's `ssh://git@github.com/` is the same key with a
+  //     different value — and wiping them would break URLs the image relies on.
+  //     When nothing matches, git appends ours.
   const gitEnv: NodeJS.ProcessEnv = { ...env };
   if (root !== "/") {
     await mkdir(join(root, "etc"), { recursive: true });
     gitEnv.GIT_CONFIG_SYSTEM = join(root, "etc/gitconfig");
   }
-  const gitConfig: [string, string][] = [
-    ["credential.helper", `${CREDS_PATH} git`],
-    ["credential.useHttpPath", "true"],
+  const gitConfig: [key: string, value: string, replace: "all-values" | "our-value"][] = [
+    ["credential.helper", `${CREDS_PATH} git`, "all-values"],
+    ["credential.useHttpPath", "true", "all-values"],
     // `git config url."https://github.com/".insteadOf git@github.com:` in shell
     // quoting: the subsection is the URL.
-    ["url.https://github.com/.insteadOf", "git@github.com:"],
+    ["url.https://github.com/.insteadOf", "git@github.com:", "our-value"],
   ];
-  for (const [key, value] of gitConfig) {
-    // git reads the pattern as a POSIX extended regex, so the dots in our values
+  for (const [key, value, replace] of gitConfig) {
+    const args = ["config", "--system", "--replace-all", key, value];
+    // git reads the pattern as a POSIX extended regex, so the dots in our value
     // are escaped and the pattern anchored: it matches our exact value only.
-    const exactValue = `^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
-    const result = await run(toolPaths.get("git")!, ["config", "--system", "--replace-all", key, value, exactValue], gitEnv);
+    if (replace === "our-value") args.push(`^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+    const result = await run(toolPaths.get("git")!, args, gitEnv);
     if (result.code !== 0) {
       log(`Could not write git config ${key}: ${result.output}`);
       return { ok: false, missing: [], warnings };
