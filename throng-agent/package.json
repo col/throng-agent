@@ -5,7 +5,7 @@
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && mkdir -p dist/creds && cp ../packages/core/src/creds/throng-creds.sh ../packages/core/src/creds/gh-shim.sh dist/creds/ && chmod +x dist/creds/*.sh",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest --run",

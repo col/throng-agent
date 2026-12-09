@@ -1,0 +1,294 @@
+import { spawn } from "node:child_process";
+import { constants } from "node:fs";
+import { access, copyFile, chmod, lstat, mkdir, open, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { delimiter, dirname, join } from "node:path";
+
+export interface SetupOptions {
+  /** Filesystem prefix, default "/". Tests use a temp dir. */
+  root?: string;
+  /** PATH and HOME are read from here. Default process.env. */
+  env?: NodeJS.ProcessEnv;
+  /** Directory containing throng-creds.sh and gh-shim.sh. */
+  assetsDir: string;
+  /** Default: process.getuid?.() === 0. */
+  isRoot?: () => boolean;
+  /** Default console.log. */
+  log?: (line: string) => void;
+}
+
+export interface SetupResult {
+  ok: boolean;
+  missing: string[];
+  warnings: string[];
+}
+
+// The first line of gh-shim.sh that is not the shebang. It is how setup tells its
+// own shim from a real gh, so a re-run never installs the shim as its own
+// gh.real — which would make the shim exec itself forever.
+const SHIM_MARKER = "# gh shim — installed at /usr/local/bin/gh";
+
+// Absolute, and the same on every machine: they are baked into git's config and
+// the profile, so they cannot be relative to `root`. (`root` only exists so the
+// tests can install somewhere harmless.)
+const CREDS_PATH = "/usr/local/bin/throng-creds";
+const REQUIRED_TOOLS = ["git", "bash", "curl", "jq", "flock"];
+
+async function isExecutableFile(path: string): Promise<boolean> {
+  try {
+    if (!(await stat(path)).isFile()) return false;
+    await access(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Scans PATH rather than shelling out to `which`: `which` is itself a package on
+// some minimal images, and setup must work on the ones that lack it. Yields every
+// match in PATH order, because the caller may need to skip some (the gh shim).
+async function* findOnPath(name: string, pathVar: string | undefined): AsyncGenerator<string> {
+  for (const dir of (pathVar ?? "").split(delimiter)) {
+    if (!dir) continue;
+    const candidate = join(dir, name);
+    if (await isExecutableFile(candidate)) yield candidate;
+  }
+}
+
+// Reads only the head of the file: gh is a ~50 MB binary and the marker is on the
+// second line of a small script.
+async function isShim(path: string): Promise<boolean> {
+  try {
+    const handle = await open(path, "r");
+    try {
+      const buf = Buffer.alloc(512);
+      const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
+      return buf.subarray(0, bytesRead).toString("utf8").includes(SHIM_MARKER);
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
+interface Run {
+  code: number | null;
+  output: string;
+}
+
+// stdin is /dev/null, as in the Dockerfile's `throng-creds git store </dev/null`:
+// a helper that reads stdin must see EOF, not inherit whatever called setup.
+function run(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<Run> {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout.on("data", (d) => (output += d));
+    child.stderr.on("data", (d) => (output += d));
+    child.on("error", (err) => resolve({ code: null, output: err.message }));
+    child.on("close", (code) => resolve({ code, output: output.trim() }));
+  });
+}
+
+type GhSource =
+  | { kind: "existing-real" }
+  | { kind: "move"; from: string }
+  | { kind: "link"; to: string };
+
+// Where gh.real will come from, in order of preference:
+//   1. an executable gh.real already installed, which is what a re-run finds;
+//   2. a real gh at /usr/local/bin/gh, which the shim is about to replace;
+//   3. the first gh on PATH that is not the shim.
+// Never installs gh itself — that is the user's package manager's job.
+async function resolveGh(root: string, pathVar: string | undefined): Promise<GhSource | undefined> {
+  const ghReal = join(root, "usr/local/bin/gh.real");
+  const ghAtShimPath = join(root, "usr/local/bin/gh");
+  if (await isExecutableFile(ghReal)) return { kind: "existing-real" };
+  if ((await isExecutableFile(ghAtShimPath)) && !(await isShim(ghAtShimPath))) return { kind: "move", from: ghAtShimPath };
+  for await (const candidate of findOnPath("gh", pathVar)) {
+    if (!(await isShim(candidate))) return { kind: "link", to: candidate };
+  }
+  return undefined;
+}
+
+export async function runSetup(opts: SetupOptions): Promise<SetupResult> {
+  const root = opts.root ?? "/";
+  const env = opts.env ?? process.env;
+  const isRoot = opts.isRoot ?? (() => process.getuid?.() === 0);
+  const log = opts.log ?? ((line: string) => console.log(line));
+  const warnings: string[] = [];
+
+  // Root first, then prerequisites, and nothing is written until both pass: a
+  // half-applied setup (a shim with no gh.real behind it) is worse than none,
+  // because every `gh` on the machine would then fail.
+  if (!isRoot()) {
+    log("throng-agent setup must run as root: it writes /usr/local/bin, /etc/gitconfig and /etc/profile.d.");
+    return { ok: false, missing: [], warnings };
+  }
+
+  // Every missing item is collected before returning, so one run tells the user
+  // everything to install rather than one tool per attempt.
+  const missing: string[] = [];
+  const toolPaths = new Map<string, string>();
+  for (const tool of REQUIRED_TOOLS) {
+    const found = (await findOnPath(tool, env.PATH).next()).value;
+    if (found) toolPaths.set(tool, found);
+    else missing.push(tool);
+  }
+  const ghSource = await resolveGh(root, env.PATH);
+  if (!ghSource) missing.push("gh");
+  if (missing.length > 0) {
+    log(`Missing prerequisites: ${missing.join(", ")}. Install them with your package manager, then re-run \`throng-agent setup\`.`);
+    return { ok: false, missing, warnings };
+  }
+
+  // Optional: mise is how the agent installs a project's language toolchains, but
+  // the agent itself runs without it.
+  if (!(await findOnPath("mise", env.PATH).next()).value) {
+    const warning = "mise was not found on PATH. Agents use it to install project toolchains; see https://mise.jdx.dev if your tasks need them.";
+    warnings.push(warning);
+    log(`Warning: ${warning}`);
+  }
+
+  const binDir = join(root, "usr/local/bin");
+  const credsInstalled = join(binDir, "throng-creds");
+  const ghShim = join(binDir, "gh");
+  const ghReal = join(binDir, "gh.real");
+  await mkdir(binDir, { recursive: true });
+
+  // Installed as `gh.real`: /usr/local/bin/gh is a shim that fetches a fresh token
+  // per invocation, because GH_TOKEN cannot be refreshed once a process has
+  // started. This must happen before the shim is written, since the shim lands on
+  // the very path a real gh may be sitting at.
+  if (ghSource!.kind === "move") {
+    // A relative symlink would dangle from its new directory entry, so a symlink
+    // is re-pointed at its resolved target instead of being renamed.
+    if ((await lstat(ghSource!.from)).isSymbolicLink()) {
+      const target = await realpath(ghSource!.from);
+      await rm(ghSource!.from);
+      await rm(ghReal, { force: true });
+      await symlink(target, ghReal);
+    } else {
+      await rename(ghSource!.from, ghReal);
+    }
+  } else if (ghSource!.kind === "link") {
+    await rm(ghReal, { force: true });
+    await symlink(ghSource!.to, ghReal);
+  }
+
+  // Removed first so a symlink at the destination is replaced, not written
+  // through to whatever it points at.
+  for (const [asset, dest] of [
+    ["throng-creds.sh", credsInstalled],
+    ["gh-shim.sh", ghShim],
+  ] as const) {
+    await rm(dest, { force: true });
+    await copyFile(join(opts.assetsDir, asset), dest);
+    await chmod(dest, 0o755);
+  }
+
+  // git config goes in the system file, not the user's, because the agent may run
+  // as any uid (docker run is root; E2B's envd is uid 1000) and all of them must
+  // see it. With a non-default root the file is redirected with GIT_CONFIG_SYSTEM;
+  // at "/" git's compiled-in path is left alone, since that is the one git reads.
+  //
+  // The config is a constant, so it is written here rather than at initialise.
+  // `credential.useHttpPath` is required, not optional: without it git never
+  // sends `path=`, so no request can name a repo and everything collapses to the
+  // task's default scope. The helper is referenced by absolute path because git
+  // invokes helpers through /bin/sh, whose PATH may not include /usr/local/bin.
+  // --replace-all (rather than a plain set or --add) is what makes a re-run leave
+  // exactly one of each.
+  const gitEnv: NodeJS.ProcessEnv = { ...env };
+  if (root !== "/") {
+    await mkdir(join(root, "etc"), { recursive: true });
+    gitEnv.GIT_CONFIG_SYSTEM = join(root, "etc/gitconfig");
+  }
+  const gitConfig: [string, string][] = [
+    ["credential.helper", `${CREDS_PATH} git`],
+    ["credential.useHttpPath", "true"],
+    // The Dockerfile's shell quoting collapses to this: the subsection is the URL.
+    ["url.https://github.com/.insteadOf", "git@github.com:"],
+  ];
+  for (const [key, value] of gitConfig) {
+    const result = await run(toolPaths.get("git")!, ["config", "--system", "--replace-all", key, value], gitEnv);
+    if (result.code !== 0) {
+      log(`Could not write git config ${key}: ${result.output}`);
+      return { ok: false, missing: [], warnings };
+    }
+  }
+
+  // GIT_TERMINAL_PROMPT=0 is set in three places, and each covers a different set
+  // of processes:
+  //
+  //   startControlServer()'s process.env  -> the runtime and everything DESCENDED
+  //                                          from it: the engine, its shells, the
+  //                                          agent's `git push` an hour later
+  //   /etc/profile.d/throng.sh (this)     -> login shells, whoever starts them —
+  //                                          including ones E2B's envd spawns, which
+  //                                          are SIBLINGS of the runtime and inherit
+  //                                          nothing from it
+  //   ENV GIT_TERMINAL_PROMPT=0 in the    -> everything, under `docker run` only
+  //   Dockerfile
+  //
+  // When throng-creds declines or dies — a 403, an unreachable service, an
+  // unconfigured sandbox — git falls back to asking for a username. Without a TTY
+  // that is an immediate error; WITH one it blocks forever, and a blocked git
+  // operation is the worst outcome this design has. A file rather than an ENV
+  // because a file is read at shell startup, after any snapshot, whereas an ENV
+  // is applied at execve. It is still not total — a non-login `bash -c` reads no
+  // profile — but the blocking case needs a TTY, and a TTY means an interactive
+  // shell.
+  const profile = join(root, "etc/profile.d/throng.sh");
+  await mkdir(dirname(profile), { recursive: true });
+  await writeFile(profile, "export GIT_TERMINAL_PROMPT=0\n");
+
+  // $HOME and not /run: the agent may run as an unprivileged uid (E2B's envd runs
+  // uid 1000), and /run is tmpfs owned root:root 0755, so `mkdir /run/throng` is
+  // EACCES there. $HOME is writable without privilege under either, and
+  // throng-creds reads the same variable and nothing else.
+  const home = env.HOME;
+  const throngDir = home && home.startsWith("/") ? join(home, ".throng") : undefined;
+  const hadThrongDir = throngDir ? await exists(throngDir) : true;
+  const hadCache = throngDir ? await exists(join(throngDir, "cache")) : true;
+
+  // Smoke checks, against the files just installed rather than whatever PATH
+  // resolves: `throng-creds git store` proves the script parses and exits 0 (it is
+  // the one mode that resolves no paths), and `gh --version` proves the shim finds
+  // gh.real and declines cleanly with no config present. The _BIN overrides point
+  // both at `root`, which is a no-op at "/".
+  const smokeEnv: NodeJS.ProcessEnv = { ...env, THRONG_CREDS_BIN: credsInstalled, GH_REAL_BIN: ghReal };
+  let failure: string | undefined;
+  try {
+    const store = await run(credsInstalled, ["git", "store"], smokeEnv);
+    if (store.code !== 0) failure = `Smoke check failed: throng-creds git store exited ${store.code}: ${store.output}`;
+    else {
+      const version = await run(ghShim, ["--version"], smokeEnv);
+      if (version.code !== 0) failure = `Smoke check failed: gh --version exited ${version.code}: ${version.output}`;
+    }
+  } finally {
+    // `gh --version` reaches the cache path and so creates $HOME/.throng/cache,
+    // and an installation must start with nothing configured, so it is removed.
+    // Only what the smoke check itself created: a re-run on a machine that is
+    // already configured must not delete its config.json, which nothing can
+    // recreate.
+    if (throngDir && !hadThrongDir) await rm(throngDir, { recursive: true, force: true });
+    else if (throngDir && !hadCache) await rm(join(throngDir, "cache"), { recursive: true, force: true });
+  }
+  if (failure) {
+    log(failure);
+    return { ok: false, missing: [], warnings };
+  }
+
+  log(`Installed ${credsInstalled}, the gh shim at ${ghShim} (real gh at ${ghReal}), git system config and ${profile}.`);
+  log("Start the agent with: throng-agent");
+  return { ok: true, missing: [], warnings };
+}
