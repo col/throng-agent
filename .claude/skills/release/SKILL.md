@@ -121,7 +121,9 @@ Tell the user what shipped, to which channel, in which projects, and what remain
 
 npm's trusted publisher can only be configured for a package that already exists, so the very first version is published by hand. The package is `@throng/agent`, in the user's `throng` npm organisation; the command it installs is still `throng-agent`. `0.4.1` is stable on purpose: npm points `latest` at a package's first version, and the README says plain `npm install -g @throng/agent`.
 
-`v0.4.0` was tagged before the package moved into the organisation: image `0.4.0` exists on GHCR, but its tarball carries the old name (`throng-agent`) and was never published to npm. Do not publish it. `0.4.1` is the first npm version.
+`v0.4.0` was tagged before the package moved into the organisation: image `0.4.0` exists on GHCR, but its tarball carries the old name (`throng-agent`). It was briefly published to npm as unscoped `throng-agent@0.4.0` (with a `0.0.0-stage` version) on 2026-12-10 and unpublished 11 minutes later, so `throng-agent@0.4.0` can never be published again. Do not republish it. `@throng/agent@0.4.1` is the first version of the real package.
+
+The unscoped name `throng-agent` matters even though nothing uses it any more: it is the command name and was the documented install name, so someone guessing `npm install -g throng-agent` must not get a stranger's package. After a full unpublish npm frees the name (after a short block; check npm's current unpublish policy). Keep it by publishing, from the user's account, a tiny placeholder `throng-agent` (a new version, not 0.4.0) whose README points at `@throng/agent`, then `npm deprecate throng-agent "Renamed: install @throng/agent"`.
 
 1. **Tag** `v0.4.1` as in steps 1–2. With `NPM_TRUSTED_PUBLISHING` unset, CI builds and pushes image `0.4.1` and the tarball artifact, and skips the `npm` job.
 2. **Download the `dist-release` artifact** from that run's `pack` job, so npm gets the byte-identical file the image was built from:

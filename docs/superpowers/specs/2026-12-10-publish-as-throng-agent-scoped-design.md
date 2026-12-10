@@ -12,7 +12,8 @@ published to npm yet, so this is the moment to change it.
 - `@throng/agent-core` stays non-private (the user is fine with it being public, e.g. for
   people building their own engine). Publishing it is **not** part of this change.
 - First npm release becomes **v0.4.1** (the v0.4.0 tarball has the old name baked in and is
-  never published to npm; image `0.4.0` stays on GHCR, harmless).
+  not republished; image `0.4.0` stays on GHCR, harmless). Correction after review: the v0.4.0
+  tarball *was* briefly published as unscoped `throng-agent@0.4.0` and unpublished; see the release skill.
 
 ## Approaches
 | | Approach | Trade-off |
