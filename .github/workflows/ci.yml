@@ -122,10 +122,10 @@ jobs:
           docker build -f throng-agent/Dockerfile -t img .
           v="$(docker run --rm img throng-agent --version)"
           [ "$v" = 0.0.0-dev ] || { echo "::error::image throng-agent --version printed '$v', expected 0.0.0-dev"; exit 1; }
-          docker run --rm img sh -c 'cd "$(npm root -g)/throng-agent" && npm ls --omit=dev --all >/dev/null' \
+          docker run --rm img sh -c 'cd "$(npm root -g)/@throng/agent" && npm ls --omit=dev --all >/dev/null' \
             || { echo "::error::npm ls found the image's installed tree incomplete or invalid"; exit 1; }
           docker run --rm -v "$PWD/scripts/check-installed-tree.mjs:/tmp/check-installed-tree.mjs:ro" img \
-            sh -c 'node /tmp/check-installed-tree.mjs "$(npm root -g)/throng-agent"' \
+            sh -c 'node /tmp/check-installed-tree.mjs "$(npm root -g)/@throng/agent"' \
             || { echo "::error::the image's dependency tree is not the shrinkwrap's"; exit 1; }
           docker run -d --name img-cmd -p 18082:8080 img
           curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --retry-max-time 30 localhost:18082/healthz \

@@ -16,7 +16,7 @@
 // - The manifest is generated (throng-agent/package.json stays private, and the
 //   version is stamped here, never committed).
 // - It ships an npm-shrinkwrap.json derived from the repo lockfile, so registry
-//   installs (`npm install -g throng-agent`) and the image (whose Dockerfile runs
+//   installs (`npm install -g @throng/agent`) and the image (whose Dockerfile runs
 //   `npm ci` in the unpacked tarball) get the dependency versions CI tested.
 //   npm ignores a package's shrinkwrap when installing from a local file, so
 //   `npm install -g ./throng-agent.tgz` resolves floating versions instead.
@@ -159,7 +159,7 @@ try {
 
   // 4. The published manifest.
   const manifest = {
-    name: "throng-agent",
+    name: "@throng/agent",
     version,
     description: "Runs agentic coding platforms (Claude Code, Codex) behind one A2A interface, configured at runtime, for Throng sandboxes.",
     type: "module",
@@ -170,8 +170,8 @@ try {
     repository: { type: "git", url: "git+https://github.com/col/throng-agent.git", directory: "throng-agent" },
     homepage: "https://github.com/col/throng-agent#readme",
     keywords: ["a2a", "agent", "claude-code", "codex", "sandbox", "e2b"],
-    // Unscoped packages publish publicly anyway; stated so the intent survives a
-    // future move to a scope, where npm's default is restricted.
+    // Scoped packages default to restricted (private) on npm; this makes the
+    // package public even if someone publishes without --access public.
     publishConfig: { access: "public" },
     dependencies: dependencyRanges(),
   };
