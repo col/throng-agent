@@ -26,13 +26,13 @@ export const template = Template()
 
 ## Option 2: build your own image
 
-Install the package on any Linux base that meets the requirements below, and run `throng-agent setup` while building the image. On Ubuntu 24.04:
+Install the [`@throng/agent`](https://www.npmjs.com/package/@throng/agent) package on any Linux base that meets the requirements below, and run `throng-agent setup` while building the image. On Ubuntu 24.04:
 
 ```dockerfile
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git jq gh
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs
-RUN npm install -g throng-agent && throng-agent setup
+RUN npm install -g @throng/agent && throng-agent setup
 CMD ["throng-agent"]
 ```
 

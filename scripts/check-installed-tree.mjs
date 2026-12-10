@@ -4,7 +4,7 @@
 // the version it lists.
 //
 // Usage: node scripts/check-installed-tree.mjs <package-dir>   (exit 0 = ok, 1 = mismatches)
-// <package-dir> is the installed package, e.g. "$(npm root -g)/throng-agent".
+// <package-dir> is the installed package, e.g. "$(npm root -g)/@throng/agent".
 //
 // Used by CI's image test (the Dockerfile's `npm ci` pins the tree) and by the
 // release skill after the first registry publish (npm applies a published

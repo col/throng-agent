@@ -5,18 +5,18 @@ description: Use when the user asks to "release", "cut a release", "ship", "publ
 
 # Release
 
-Releasing throng-agent means **two repositories and two tags**. Doing only the first ships nothing E2B users run: the image sits in GHCR unused until an E2B template pins it. (The npm package, by contrast, reaches `npm install -g throng-agent` users as soon as it is published.)
+Releasing throng-agent means **two repositories and two tags**. Doing only the first ships nothing E2B users run: the image sits in GHCR unused until an E2B template pins it. (The npm package, `@throng/agent`, by contrast reaches `npm install -g @throng/agent` users as soon as it is published.)
 
 | Repo | What a tag does |
 | --- | --- |
-| `throng_agent` (here) | `publish.yml` (display name "Publish image") fires on `v*`. Job `pack` builds the release tarball `dist-release/throng-agent.tgz` once, stamped with the tag's version, and uploads it as the `dist-release` artifact. Then, from that one tarball: job `image` builds `throng-agent/Dockerfile` and pushes `ghcr.io/col/throng-agent:X.Y.Z`, and job `npm` publishes `throng-agent@X.Y.Z` to npm (dist-tag `beta` if the version has a `-`, else `latest`, with provenance). The npm job runs only when the repo variable `NPM_TRUSTED_PUBLISHING` is `true`, and succeeds without publishing if that version is already on npm. |
+| `throng_agent` (here) | `publish.yml` (display name "Publish image") fires on `v*`. Job `pack` builds the release tarball `dist-release/throng-agent.tgz` once, stamped with the tag's version, and uploads it as the `dist-release` artifact. Then, from that one tarball: job `image` builds `throng-agent/Dockerfile` and pushes `ghcr.io/col/throng-agent:X.Y.Z`, and job `npm` publishes `@throng/agent@X.Y.Z` to npm (dist-tag `beta` if the version has a `-`, else `latest`, with provenance). The npm job runs only when the repo variable `NPM_TRUSTED_PUBLISHING` is `true`, and succeeds without publishing if that version is already on npm. |
 | `throng_e2b_templates` (sibling) | `build-templates.yml` fires on **any** tag → rebuilds all four project × channel templates from the pins committed in `throng-agent/template.ts` |
 
 **The version lives only in the git tag.** No file in this repo records it — `pack:release` stamps it into the generated package manifest. Do not bump any `package.json`.
 
 ## Settled decisions — do not re-investigate
 
-- **A `v*` tag publishes both the image and the npm package, at the same version, from one tarball.** The image and `throng-agent` on npm ship byte-identical files. There is nothing to publish by hand (except the one-off first release, below). The workspace packages (`@throng/agent-core`, the adapters) are bundled into that tarball and are not published separately: `changeset version`/`changeset publish` have never been run here (no CHANGELOGs, no changeset ever consumed). Changesets accumulate as release notes only. Leave `.changeset/` alone and leave every `package.json` version alone.
+- **A `v*` tag publishes both the image and the npm package, at the same version, from one tarball.** The image and `@throng/agent` on npm ship byte-identical files. There is nothing to publish by hand (except the one-off first release, below). The workspace packages (`@throng/agent-core`, the adapters) are bundled into that tarball and are not published separately: `changeset version`/`changeset publish` have never been run here (no CHANGELOGs, no changeset ever consumed). Changesets accumulate as release notes only. Leave `.changeset/` alone and leave every `package.json` version alone.
 - **A pending changeset is not unshipped work.** Files in `.changeset/` are never consumed, so most of them describe code that already shipped in whatever tag followed them. Before calling anything a "backlog", check which tag contains each changeset's commit (`git log --oneline --diff-filter=A -1 -- .changeset/<file>`, then `git tag --contains <sha>`). Usually only the newest one is actually unreleased.
 - **Always confirm the channel before editing pins.** Never infer it. Stable reaches every user immediately.
 - The image tag is a **monotonic build counter**, not library semver — features have shipped as patches throughout `0.1.x`. Default to the next patch; confirm if the user implies otherwise.
@@ -71,8 +71,8 @@ Expect `["X.Y.Z","latest","<major>.<minor>"]` for a stable version, and just `["
 Then verify the npm package (skip while the `NPM_TRUSTED_PUBLISHING` repo variable is unset — the `npm` job is skipped then, and nothing is published):
 
 ```bash
-npm view throng-agent@X.Y.Z version   # prints X.Y.Z
-npm view throng-agent dist-tags       # latest: X.Y.Z for a stable version; beta: X.Y.Z-… for a prerelease
+npm view @throng/agent@X.Y.Z version   # prints X.Y.Z
+npm view @throng/agent dist-tags      # latest: X.Y.Z for a stable version; beta: X.Y.Z-… for a prerelease
 ```
 
 ### 4. Move the pin(s) (templates repo)
@@ -117,31 +117,33 @@ Read the four job summaries: the two beta rows must show the new version and the
 
 Tell the user what shipped, to which channel, in which projects, and what remains. If the release went to beta only, say plainly that stable is untouched and name the promotion step. Point at the templates repo's "Running a prod beta end-to-end test" section for the soak.
 
-## First release (one-off): v0.4.0
+## First release (one-off): v0.4.1
 
-npm's trusted publisher can only be configured for a package that already exists, so the very first version is published by hand. `0.4.0` is stable on purpose: npm points `latest` at a package's first version, and the README says plain `npm install -g throng-agent`.
+npm's trusted publisher can only be configured for a package that already exists, so the very first version is published by hand. The package is `@throng/agent`, in the user's `throng` npm organisation; the command it installs is still `throng-agent`. `0.4.1` is stable on purpose: npm points `latest` at a package's first version, and the README says plain `npm install -g @throng/agent`.
 
-1. **Tag** `v0.4.0` as in steps 1–2. With `NPM_TRUSTED_PUBLISHING` unset, CI builds and pushes image `0.4.0` and the tarball artifact, and skips the `npm` job.
+`v0.4.0` was tagged before the package moved into the organisation: image `0.4.0` exists on GHCR, but its tarball carries the old name (`throng-agent`) and was never published to npm. Do not publish it. `0.4.1` is the first npm version.
+
+1. **Tag** `v0.4.1` as in steps 1–2. With `NPM_TRUSTED_PUBLISHING` unset, CI builds and pushes image `0.4.1` and the tarball artifact, and skips the `npm` job.
 2. **Download the `dist-release` artifact** from that run's `pack` job, so npm gets the byte-identical file the image was built from:
    ```bash
-   gh run download <run-id> --name dist-release --dir /tmp/dist-release
-   tar -xzOf /tmp/dist-release/throng-agent.tgz package/package.json | jq -r .version   # must print 0.4.0
+   gh run download <run-id> --repo col/throng-agent --name dist-release --dir /tmp/dist-release
+   tar -xzOf /tmp/dist-release/throng-agent.tgz package/package.json | jq -r '.name + "@" + .version'   # must print @throng/agent@0.4.1
    ```
-3. **Publish it from the user's own npm account** (the user runs this; it needs their login and 2FA):
+3. **Publish it from the user's own npm account** (the user runs this; it needs their login and 2FA, and publish rights in the `throng` organisation). `--access public` matters here: scoped packages default to restricted.
    ```bash
    npm publish /tmp/dist-release/throng-agent.tgz --access public
    ```
-4. **Configure the trusted publisher** on npmjs.com, under the package's settings: GitHub Actions, repository `col/throng-agent`, workflow `publish.yml`, no environment.
-5. **Set the repo variable** `NPM_TRUSTED_PUBLISHING=true` (`gh variable set NPM_TRUSTED_PUBLISHING --body true`). Every later tag publishes to npm automatically.
+4. **Configure the trusted publisher** on npmjs.com, under `@throng/agent`'s settings: GitHub Actions, repository `col/throng-agent`, workflow `publish.yml`, no environment.
+5. **Set the repo variable** `NPM_TRUSTED_PUBLISHING=true` (`gh variable set NPM_TRUSTED_PUBLISHING --body true --repo col/throng-agent`). Every later tag publishes to npm automatically.
 6. **Check that npm honours the shipped shrinkwrap.** npm only applies a package's `npm-shrinkwrap.json` on registry installs, so this can only be proven after the first publish:
    ```bash
    P="$(mktemp -d)"
-   npm install -g --prefix "$P" throng-agent@0.4.0
-   node scripts/check-installed-tree.mjs "$P/lib/node_modules/throng-agent"   # from the repo root; must exit 0, "0 mismatched"
+   npm install -g --prefix "$P" @throng/agent@0.4.1
+   node scripts/check-installed-tree.mjs "$P/lib/node_modules/@throng/agent"   # from the repo root; must exit 0, "0 mismatched"
    ```
    It compares every installed package with the package's `npm-shrinkwrap.json`. Checking a top-level dependency's version, or `npm ls`, proves nothing: the manifest pins the top level exactly, and `npm ls` accepts any tree within range. What floats without the shrinkwrap is the transitive tree (a local-tarball install, which ignores the shrinkwrap, drifted on 32 of 142 packages when measured). If it reports mismatches, stop and tell the user: registry installs are not getting the pinned tree.
 
-Image `0.4.0` is the first built through `throng-agent setup` and has not been soaked. Confirm the E2B channel as always; recommend beta first, then stable.
+Image `0.4.1` (like `0.4.0`) is built through `throng-agent setup` and has not been soaked. Confirm the E2B channel as always; recommend beta first, then stable.
 
 ## Gotchas
 
@@ -151,7 +153,7 @@ Image `0.4.0` is the first built through `throng-agent setup` and has not been s
 | `E2B_API_KEY` | The *only* thing selecting Dev vs Prod, silently. Run `npm run e2b:whoami` before trusting any local sandbox. |
 | Hand-building a template | Don't build into a name CI owns. A stale template boots fine and runs months-old code. |
 | Re-tagging a bad release | Don't. Roll forward with a new version — a moved tag makes the image and its source commit disagree permanently, and npm versions are immutable anyway (the `npm` job skips a version npm already has, so a re-run publishes nothing). |
-| `latest` is not an E2B channel | A stable-version tag moves the image's `latest` and `<major>.<minor>` **and npm's `latest`**, even when the release is going only to the E2B beta channel. `npm install -g throng-agent` users get it at once. To hold a release back from them, tag a prerelease (`vX.Y.Z-beta.N`): it moves neither `latest`, and goes to npm's `beta` dist-tag. |
+| `latest` is not an E2B channel | A stable-version tag moves the image's `latest` and `<major>.<minor>` **and npm's `latest`**, even when the release is going only to the E2B beta channel. `npm install -g @throng/agent` users get it at once. To hold a release back from them, tag a prerelease (`vX.Y.Z-beta.N`): it moves neither `latest`, and goes to npm's `beta` dist-tag. |
 | Rollback | Revert the pin to the previous version, commit, tag, push. Old images stay on GHCR, so this always works. Beta-only means stable was never at risk. |
 
 ## Red flags — stop and ask

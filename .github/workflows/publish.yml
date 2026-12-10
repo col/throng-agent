@@ -99,14 +99,14 @@ jobs:
       # Re-running a release (or re-pushing its tag) must not fail on a version
       # npm already has: versions are immutable there, so it is already done.
       # The dist-tag follows semver: a prerelease (1.2.3-beta.1) goes to `beta`, so
-      # `npm install -g throng-agent` only ever gets a stable release. The tarball
+      # `npm install -g @throng/agent` only ever gets a stable release. The tarball
       # path is ./-prefixed because npm reads a bare dir/file.tgz as GitHub
       # shorthand.
       - name: Publish
         run: |
           V="${GITHUB_REF_NAME#v}"
-          if [ "$(npm view "throng-agent@$V" version 2>/dev/null)" = "$V" ]; then
-            echo "throng-agent@$V is already published; nothing to do."
+          if [ "$(npm view "@throng/agent@$V" version 2>/dev/null)" = "$V" ]; then
+            echo "@throng/agent@$V is already published; nothing to do."
             exit 0
           fi
           case "$V" in

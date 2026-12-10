@@ -52,7 +52,7 @@ RUN arch="$(dpkg --print-architecture)" \
 # package's shrinkwrap only when installing from the registry (the registry marks
 # the manifest `_hasShrinkwrap` at publish time; a local file never has it), so
 # that would give this image floating dependency versions — not the tree CI
-# tested and not what `npm install -g throng-agent` gets. Instead the tarball is
+# tested and not what `npm install -g @throng/agent` gets. Instead the tarball is
 # unpacked where `npm install -g` would have put it (tar's `package/` prefix
 # stripped), `npm ci` installs exactly the shrinkwrap (npm ci reads
 # npm-shrinkwrap.json as its lockfile, and fails if it disagrees with
@@ -69,13 +69,13 @@ RUN arch="$(dpkg --print-architecture)" \
 # if a prerequisite (git, bash, curl, jq, gh) is not installed above.
 COPY dist-release/throng-agent.tgz /tmp/
 RUN root="$(npm root -g)" \
- && mkdir "$root/throng-agent" \
- && tar -xzf /tmp/throng-agent.tgz -C "$root/throng-agent" --strip-components=1 --no-same-owner \
+ && mkdir -p "$root/@throng/agent" \
+ && tar -xzf /tmp/throng-agent.tgz -C "$root/@throng/agent" --strip-components=1 --no-same-owner \
  && rm /tmp/throng-agent.tgz \
- && cd "$root/throng-agent" \
+ && cd "$root/@throng/agent" \
  && npm ci --omit=dev --no-audit --no-fund \
  && npm cache clean --force \
- && ln -s "$root/throng-agent/dist/cli.js" /usr/local/bin/throng-agent \
+ && ln -s "$root/@throng/agent/dist/cli.js" /usr/local/bin/throng-agent \
  && throng-agent setup
 # Legacy entrypoint, TEMPORARY: the throng_e2b_templates templates start the agent
 # with `node /app/throng-agent/dist/index.js`, the path the image used when it was
@@ -88,7 +88,7 @@ RUN root="$(npm root -g)" \
 # template starts `throng-agent`.
 RUN mkdir -p /app/throng-agent/dist \
  && printf '{"type":"module"}\n' > /app/throng-agent/package.json \
- && printf 'import "%s/throng-agent/dist/index.js";\n' "$(npm root -g)" > /app/throng-agent/dist/index.js
+ && printf 'import "%s/@throng/agent/dist/index.js";\n' "$(npm root -g)" > /app/throng-agent/dist/index.js
 WORKDIR /app
 # Every ENV below is belt and braces. None of them reaches production.
 #

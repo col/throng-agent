@@ -44,7 +44,7 @@ try {
   if (!manifest) {
     fail("package/package.json is missing");
   } else {
-    if (manifest.name !== "throng-agent") fail(`name is ${JSON.stringify(manifest.name)}, expected "throng-agent"`);
+    if (manifest.name !== "@throng/agent") fail(`name is ${JSON.stringify(manifest.name)}, expected "@throng/agent"`);
     if (!/^\d+\.\d+\.\d+(-.+)?$/.test(manifest.version ?? "")) fail(`version ${JSON.stringify(manifest.version)} is not semver`);
     if (manifest.bin?.["throng-agent"] !== "./dist/cli.js") fail(`bin.throng-agent is ${JSON.stringify(manifest.bin?.["throng-agent"])}, expected "./dist/cli.js"`);
     // dist/ is ESM; without "type": "module" node would load it as CommonJS and fail.

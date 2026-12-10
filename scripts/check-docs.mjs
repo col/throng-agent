@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RECIPE = "throng-agent/test/ubuntu.Dockerfile";
 const INSTALL_LOCAL = "RUN npm install -g /tmp/throng-agent.tgz && throng-agent setup";
-const INSTALL_REGISTRY = "RUN npm install -g throng-agent && throng-agent setup";
+const INSTALL_REGISTRY = "RUN npm install -g @throng/agent && throng-agent setup";
 const REPO_URL_PREFIXES = [
   "https://github.com/col/throng-agent/blob/main/",
   "https://github.com/col/throng-agent/tree/main/",
