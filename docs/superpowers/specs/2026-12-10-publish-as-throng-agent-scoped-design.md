@@ -1,6 +1,6 @@
 # Publish the npm package as `@throng/agent`
 
-**Date:** 2026-12-10 · **Task:** TA-9 · **Status:** Draft — awaiting approval
+**Date:** 2026-12-10 · **Task:** TA-9 · **Status:** Approved 2026-12-10
 
 ## Intent
 The user owns the npm organisation `throng` and wants the package published inside it,
