@@ -99,5 +99,5 @@ docker run -d -p 8080:8080 -p 3030:3030 --name throng-agent \
   ghcr.io/col/throng-agent:latest
 ```
 
-(`node:20-slim` already has a `node` user at uid 1000 with `/home/node`, which
+(`node:24-trixie-slim` already has a `node` user at uid 1000 with `/home/node`, which
 stands in for E2B's `user`/`/home/user`.)
