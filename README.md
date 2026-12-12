@@ -8,7 +8,7 @@ It is designed for ephemeral sandboxes such as [E2B](https://e2b.dev/), one sand
 
 ## Option 1: the prebuilt image
 
-`ghcr.io/col/throng-agent:<version>` has throng-agent installed and set up, plus [mise](https://mise.jdx.dev) and common build tools, on `node:20-slim`. Image tags match the npm versions. As an E2B template:
+`ghcr.io/col/throng-agent:<version>` has throng-agent installed and set up, plus [mise](https://mise.jdx.dev) and common build tools, on `node:24-trixie-slim`. Image tags match the npm versions. As an E2B template:
 
 ```ts
 import { Template, waitForPort } from 'e2b'
@@ -31,7 +31,7 @@ Install the [`@throng/agent`](https://www.npmjs.com/package/@throng/agent) packa
 ```dockerfile
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git jq gh
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs
+RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && apt-get install -y nodejs
 RUN npm install -g @throng/agent && throng-agent setup
 CMD ["throng-agent"]
 ```

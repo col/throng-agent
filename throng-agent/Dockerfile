@@ -7,7 +7,7 @@
 # exactly as a custom image is (throng-agent/test/ubuntu.Dockerfile is that
 # recipe) — it is the living reference for the package path, not a separate
 # build of the agent.
-FROM node:20-slim
+FROM node:24-trixie-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates git build-essential gpg wget curl jq \
@@ -39,13 +39,17 @@ RUN apt-get update \
 # started. Because this image owns both names, PATH ordering cannot resolve to
 # the wrong one. `throng-agent setup` (below) finds gh.real here and installs the
 # shim over /usr/local/bin/gh.
-ARG GH_VERSION=2.96.0
+ARG GH_VERSION=2.107.0
 RUN arch="$(dpkg --print-architecture)" \
- && wget -qO /tmp/gh.tar.gz \
-      "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.tar.gz" \
- && tar -xzf /tmp/gh.tar.gz -C /tmp \
+ && tarball="gh_${GH_VERSION}_linux_${arch}.tar.gz" \
+ && wget -qO "/tmp/${tarball}" \
+      "https://github.com/cli/cli/releases/download/v${GH_VERSION}/${tarball}" \
+ && wget -qO "/tmp/gh_${GH_VERSION}_checksums.txt" \
+      "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_checksums.txt" \
+ && (cd /tmp && grep " ${tarball}$" "gh_${GH_VERSION}_checksums.txt" | sha256sum -c -) \
+ && tar -xzf "/tmp/${tarball}" -C /tmp \
  && install -m 0755 "/tmp/gh_${GH_VERSION}_linux_${arch}/bin/gh" /usr/local/bin/gh.real \
- && rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_${arch}" \
+ && rm -rf "/tmp/${tarball}" "/tmp/gh_${GH_VERSION}_checksums.txt" "/tmp/gh_${GH_VERSION}_linux_${arch}" \
  && gh.real --version
 # throng-agent itself, from the tarball, with the dependency tree pinned to the
 # npm-shrinkwrap.json it ships. Not `npm install -g <tarball>`: npm honours a
@@ -117,7 +121,7 @@ WORKDIR /app
 ENV GIT_TERMINAL_PROMPT=0
 # CONTROL_PORT: the runtime's own default is 8080, which is what E2B gets.
 ENV CONTROL_PORT=8080
-# node:20-slim (Debian 12) sets no LANG, so every process in the sandbox inherits
+# node:24-trixie-slim (Debian 13) sets no LANG, so every process in the sandbox inherits
 # the `C` locale. That makes locale-sensitive toolchains misbehave on non-ASCII
 # paths and output. `C.UTF-8` is built into glibc >= 2.35, so it needs no
 # `locales` package and no locale-gen. Note that this one is `docker run` only

@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
-        with: { node-version: "20", cache: "npm" }
+        with: { node-version: "24", cache: "npm" }
       - run: npm ci
       # The README's links, its build-your-own-image recipe against
       # throng-agent/test/ubuntu.Dockerfile (which the package job builds), the
@@ -52,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
-        with: { node-version: "20", cache: "npm" }
+        with: { node-version: "24", cache: "npm" }
       - run: npm ci
       - run: npm run build
       - run: npm run pack:release
@@ -78,7 +78,7 @@ jobs:
           echo
           kill "$pid"
 
-      # The README recipe (ubuntu:24.04, NodeSource Node 22, apt prerequisites,
+      # The README recipe (ubuntu:24.04, NodeSource Node 24, apt prerequisites,
       # npm install -g, setup) builds, runs on its own CMD and answers. The Node
       # check matters because a failed NodeSource download would not fail the
       # build — `curl | bash` only sees bash's exit — and apt would then quietly
@@ -86,8 +86,8 @@ jobs:
       - name: Smoke test on a non-Node base (README recipe)
         run: |
           docker build -f throng-agent/test/ubuntu.Dockerfile -t smoke .
-          docker run --rm smoke node -e 'const m = +process.versions.node.split(".")[0]; console.log(process.version); process.exit(m >= 20 ? 0 : 1)' \
-            || { echo "::error::the recipe installed Node < 20"; exit 1; }
+          docker run --rm smoke node -e 'const m = +process.versions.node.split(".")[0]; console.log(process.version); process.exit(m >= 24 ? 0 : 1)' \
+            || { echo "::error::the recipe installed Node < 24"; exit 1; }
           docker run -d --name smoke -p 18080:8080 smoke
           curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --retry-max-time 30 localhost:18080/healthz \
             || { echo "::error::the README recipe image never answered /healthz"; docker logs smoke; exit 1; }

@@ -18,7 +18,7 @@
 # bash is already in the base image.
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git jq gh
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs
+RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && apt-get install -y nodejs
 COPY dist-release/throng-agent.tgz /tmp/
 RUN npm install -g /tmp/throng-agent.tgz && throng-agent setup
 CMD ["throng-agent"]
