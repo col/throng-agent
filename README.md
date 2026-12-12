@@ -31,7 +31,7 @@ Install the [`@throng/agent`](https://www.npmjs.com/package/@throng/agent) packa
 ```dockerfile
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git jq gh
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs
+RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && apt-get install -y nodejs
 RUN npm install -g @throng/agent && throng-agent setup
 CMD ["throng-agent"]
 ```
