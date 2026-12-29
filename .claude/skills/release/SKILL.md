@@ -1,6 +1,6 @@
 ---
 name: release
-description: Use when the user asks to "release", "cut a release", "ship", "publish", or "bump the version" of throng-agent, or to move an E2B template pin (beta/stable) to a new agent image. Covers both the throng-agent tag and the throng_e2b_templates pin that consumes it.
+description: Use when the user asks to "release", "cut a release", "ship", "publish", or "bump the version" of throng-agent, or to move an E2B template pin (beta/stable) to a new agent image. Covers both the throng-agent tag and the throng-agent-e2b-template pin that consumes it.
 ---
 
 # Release
@@ -10,7 +10,7 @@ Releasing throng-agent means **two repositories and two tags**. Doing only the f
 | Repo | What a tag does |
 | --- | --- |
 | `throng_agent` (here) | `publish.yml` (display name "Publish image") fires on `v*`. Job `pack` builds the release tarball `dist-release/throng-agent.tgz` once, stamped with the tag's version, and uploads it as the `dist-release` artifact. Then, from that one tarball: job `image` builds `throng-agent/Dockerfile` and pushes `ghcr.io/col/throng-agent:X.Y.Z`, and job `npm` **stages** `@throng/agent@X.Y.Z` on npm (dist-tag `beta` if the version has a `-`, else `latest`, with provenance). Staging does not publish: you approve it by hand with 2FA (step 3a), and only then can anyone install it. The npm job runs only when the repo variable `NPM_TRUSTED_PUBLISHING` is `true`, and succeeds without staging if that version is already on npm. |
-| `throng_e2b_templates` (sibling) | `build-templates.yml` fires on **any** tag → rebuilds all four project × channel templates from the pins committed in `throng-agent/template.ts` |
+| `throng-agent-e2b-template` (`col/throng-agent-e2b-template`, sibling) | The workflow "Build E2B template" fires on **any** tag → builds both templates, `throng-agent` (stable) from `IMAGE_VERSION` and `throng-agent-beta` from `BETA_IMAGE_VERSION`, the two pins committed in `src/template.ts` |
 
 **The version lives only in the git tag.** No file in this repo records it — `pack:release` stamps it into the generated package manifest. Do not bump any `package.json`.
 
@@ -26,7 +26,7 @@ Releasing throng-agent means **two repositories and two tags**. Doing only the f
 Ask for whichever the user did not give:
 
 1. **Version** — default to the next patch after `git tag --sort=-v:refname | head -1`.
-2. **Channel** — `beta` only, `stable` only, or both. **Always ask.** See the promotion flow in the templates repo's `README.md` / `AGENTS.md`.
+2. **Channel** — `beta` only, `stable` only, or both. **Always ask.** See the template repo's `README.md` / `AGENTS.md`; promotion is below.
 
 ## Steps
 
@@ -66,11 +66,13 @@ gh run watch $(gh run list --workflow="Publish image" --limit 1 --json databaseI
 gh api /users/col/packages/container/throng-agent/versions --jq '.[0].metadata.container.tags'
 ```
 
-Expect `["X.Y.Z","latest","<major>.<minor>"]` for a stable version, and just `["X.Y.Z"]` for a prerelease (`X.Y.Z-beta.N`). Note that **`latest` and `<major>.<minor>` move on every stable-version release**, including one going only to the E2B beta channel — `docker/metadata-action`'s default `latest=auto` does this. E2B is unaffected (both channels pin exact versions), but the standalone `docker run …:latest` recipes in `docs/development.md` now pull the new image.
+Expect `["X.Y.Z","latest","<major>.<minor>"]` for a stable version, and just `["X.Y.Z"]` for a prerelease (`X.Y.Z-beta.N`). Note that **`latest` and `<major>.<minor>` move on every stable-version release**, including one going only to the E2B beta channel — `docker/metadata-action`'s default `latest=auto` does this. E2B is unaffected (both templates pin exact versions), but the standalone `docker run …:latest` recipes in `docs/development.md` now pull the new image.
 
 At this point the npm package is **staged, not published** — `npm view @throng/agent@X.Y.Z version` prints nothing and that is correct. Go to step 3a.
 
 (Skip 3a entirely while the `NPM_TRUSTED_PUBLISHING` repo variable is unset: the `npm` job is skipped then, and nothing is staged.)
+
+**The `npm` job is not the gate; the `image` job and the GHCR tag list are.** A template pin needs only the image. If the `npm` job fails, the usual cause is trusted publishing not (or no longer) being configured on npmjs.com for `@throng/agent`, and the symptom is an authentication failure on the npm step (`npm stage publish`, or `npm publish` on tags cut before the staging change). Record it, carry on with step 4, and say plainly in the report that the npm package did not ship. Never retry it or work around it, and never turn on the trusted publisher's "allow npm publish" toggle to get past it.
 
 ### 3a. Approve the staged package, and verify it
 
@@ -101,47 +103,53 @@ npm view @throng/agent dist-tags      # latest: X.Y.Z for a stable version; beta
 
 `npm view` reads through a cache and can lag the registry, so trust the `curl` first.
 
-### 4. Move the pin(s) (templates repo)
+### 4. Move the pin (template repo)
 
-`/Users/col/projects/throng_platform/throng_e2b_templates/throng-agent/template.ts`:
+`src/template.ts` in `col/throng-agent-e2b-template` (a sibling checkout; `git clone` it if absent) holds one constant per channel:
 
 ```ts
-export const BETA_VERSION = '0.1.7'     // beta channel
-export const STABLE_VERSION = '0.1.7'   // stable channel — what all users get
+export const IMAGE_VERSION = '0.4.2'            // stable: throng-agent, what every project gets
+export const BETA_IMAGE_VERSION = '0.5.0-beta.1' // beta: throng-agent-beta, what soaks run
 ```
 
-Edit **only** the constant(s) for the channel(s) confirmed in Inputs. The two must stay split: the workflow fires on any tag and builds all four combinations, so a shared value would ship whatever beta is testing straight to users. `throng-agent-elixir` carries no pin — it chains on the agent template by name and inherits the image.
+Edit **exactly one** constant per channel confirmed in Inputs. The two must stay split: the workflow fires on any tag and builds both templates, so a shared value would ship whatever beta is testing straight to users. The pin takes a bare version (`0.5.0-beta.1`), never a `v` prefix or a `latest`.
 
 ```bash
-cd /Users/col/projects/throng_platform/throng_e2b_templates
+cd <template repo checkout>
 git fetch --tags origin && git status --short   # clean, on main
-# edit the pin(s)
+# edit the constant(s)
 git diff                                        # exactly the intended line(s)
-npm run typecheck
-git add throng-agent/template.ts
-git commit -m "chore(agent): pin the beta channel to wrapper image X.Y.Z
+npm run typecheck && npm test
+git add src/template.ts
+git commit -m "chore(template): pin the beta template to agent image X.Y.Z
 
 <what the image adds>
 
-Beta only. STABLE_VERSION stays at <old> pending a Dev-beta and Prod-beta soak."
+Beta only. IMAGE_VERSION stays at <old> pending a soak."
 git push origin main
-git tag -a vA.B.C -m "vA.B.C — beta channel to agent image X.Y.Z"
-git push origin vA.B.C
+git tag -a v0.N.P -m "v0.N.P — beta template to agent image X.Y.Z"
+git push origin v0.N.P
 ```
 
-The templates repo has its own tag line (`v0.3.x`, unrelated to the agent's) — take the next patch after its latest tag. The name is arbitrary; the workflow reads versions from the committed file, never from the tag.
+The template repo has its own tag line (annotated `v0.x`, starting at `v0.1.0`, unrelated to the agent's): take the next patch after its latest tag (`git tag --sort=-v:refname | head -1`). The name is arbitrary; the workflow reads versions from the committed file, never from the tag. You can push tags (the tag-triggered workflow runs), but you cannot dispatch `workflow_dispatch` runs: a rebuild without a code change needs a new tag, or the user.
+
+**Promotion** (beta soaked, stable should follow): copy the value of `BETA_IMAGE_VERSION` into `IMAGE_VERSION`, leave `BETA_IMAGE_VERSION` as it is, commit with the message "promote" (`chore(template): promote agent image X.Y.Z to stable`), push, tag. Do it only when the user says "stable" or "both" for that version.
 
 ### 5. Verify the templates built
 
 ```bash
-gh run watch $(gh run list --workflow="Build E2B templates" --limit 1 --json databaseId --jq '.[0].databaseId')
+gh run watch $(gh run list --repo col/throng-agent-e2b-template --workflow="Build E2B template" --limit 1 --json databaseId --jq '.[0].databaseId') --repo col/throng-agent-e2b-template
 ```
 
-Read the four job summaries: the two beta rows must show the new version and the two stable rows the old one (or both new, if promoting). The stable jobs always rebuild — on an unchanged image that is a harmless no-op, not a promotion.
+The workflow's job summary has one row per template (name, image, result). The `throng-agent-beta` row must show the new image and `built`; the `throng-agent` row must show the new image only when promoting, and the old one otherwise. The stable template always rebuilds: on an unchanged pin that is a harmless rebuild, not a promotion.
+
+Never paste template ids, build ids, E2B team namespaces or sandbox hosts into a report, commit, comment or log excerpt. The template repo is public and its `AGENTS.md` forbids it; the build goes through its redacting logger, and a failure's output must be quoted only after checking it for those.
+
+The post-build check is `npm run smoke -- throng-agent-beta` (use `throng-agent` after a promotion), **run by the user**: it needs an E2B key, prints sandbox hosts, and never runs from CI. Always pass the template name: a bare `npm run smoke` checks the default template, which is not necessarily the one you just built.
 
 ### 6. Report
 
-Tell the user what shipped, to which channel, in which projects, and what remains. If the release went to beta only, say plainly that stable is untouched and name the promotion step. Point at the templates repo's "Running a prod beta end-to-end test" section for the soak.
+Tell the user what shipped, to which channel, and what remains: the smoke command above, and the soak. If the release went to beta only, say plainly that stable is untouched and name the promotion step. Report the `npm` job's result (staged and awaiting approval, published, skipped, or failed) separately from the image.
 
 ## First release (one-off): v0.4.1
 
@@ -177,9 +185,9 @@ Image `0.4.1` (like `0.4.0`) is built through `throng-agent setup` and has not b
 
 | Thing | Reality |
 | --- | --- |
-| `smoke.ts` with no argument | Defaults to the **beta** template. After promoting stable, `npx tsx throng-agent/smoke.ts throng-agent` — omitting the name silently smokes beta and proves nothing. |
-| `E2B_API_KEY` | The *only* thing selecting Dev vs Prod, silently. Run `npm run e2b:whoami` before trusting any local sandbox. |
-| Hand-building a template | Don't build into a name CI owns. A stale template boots fine and runs months-old code. |
+| `npm run smoke` with no argument | Smokes the default template, not necessarily the one you built. Always name it: `npm run smoke -- throng-agent-beta`. Omitting the name after a beta-only release can silently smoke stable and prove nothing. |
+| `E2B_API_KEY` | The *only* thing selecting the E2B account, silently. Never run a local build or smoke against an account you have not confirmed. |
+| Hand-building a template | Don't. `npm run build` (both templates) and `npm run build beta` / `npm run build stable` (one) publish over the name CI owns in the same E2B account. A stale template boots fine and runs months-old code. |
 | Re-tagging a bad release | Don't. Roll forward with a new version — a moved tag makes the image and its source commit disagree permanently, and npm versions are immutable anyway (the `npm` job skips a version npm already has, so a re-run stages nothing). |
 | Re-running the workflow before approving | Stages the version a **second** time. The job's guard only sees published versions: `npm stage list` has no OIDC path, so CI has no credentials to read the staging area and cannot detect its own earlier stage. Harmless — `npm stage reject` the spare and approve one. |
 | A staged version looks missing | `npm view @throng/agent@X.Y.Z` printing nothing after a green workflow is expected: staged ≠ published. Use `npm stage list @throng/agent`. |
@@ -188,10 +196,11 @@ Image `0.4.1` (like `0.4.0`) is built through `throng-agent setup` and has not b
 
 ## Red flags — stop and ask
 
-- About to edit `STABLE_VERSION` without the user having said "stable" or "both".
-- About to tag the templates repo before the GHCR image is confirmed present.
+- About to edit `IMAGE_VERSION` (stable) without the user having said "stable" or "both".
+- About to tag the template repo before the GHCR image is confirmed present.
 - About to run `changeset version`, `changeset publish`, or `npm run release`.
 - About to `npm publish` by hand, other than step 3 of the one-off first release. (`npm stage approve` in step 3a is the normal path and is the user's to run, not yours.)
 - About to turn on the trusted publisher's "allow npm publish" toggle, or otherwise route around the approval step.
 - About to bump a version in any `package.json` as part of a release.
+- About to print a template id, build id, E2B team namespace or sandbox host, or to bypass the redacting logger.
 - Working tree dirty, branch is not `main`, or CI is not green.
