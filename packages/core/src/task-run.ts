@@ -21,10 +21,11 @@ const ATTACHMENTS_DIRNAME = "attachments";
  * - Engine credentials, which the adapter's `injectCredentials` selects and
  *   whose competitors it scrubs: `CLAUDE_AUTH_SCHEMES` and
  *   `CLAUDE_AUTH_ALSO_SCRUB` in `throng-agent-claude/src/config/credentials.ts`,
- *   `CODEX_AUTH_SCHEMES` in `throng-agent-codex/src/config/credentials.ts`. A
- *   project value here would rebill the run to an account nobody chose. Core
- *   cannot import the adapters, so the names are literal; each adapter's test
- *   suite asserts its own names are a subset of this set.
+ *   `CODEX_AUTH_SCHEMES` and `CODEX_AUTH_ALSO_SCRUB` in
+ *   `throng-agent-codex/src/config/credentials.ts`. A project value here would
+ *   rebill the run to an account nobody chose. Core cannot import the adapters,
+ *   so the names are literal; each adapter's test suite asserts its own names
+ *   are a subset of this set.
  * - The `throng-creds` handshake: `HOME`, `THRONG_CONFIG`, `THRONG_CREDS_CACHE`
  *   and `WORKSPACE_DIR` (see `creds/config.ts`, `creds/throng-creds.sh`). git
  *   starts the helper from the agent's shells after boot, and it locates the
@@ -40,6 +41,13 @@ const ATTACHMENTS_DIRNAME = "attachments";
  * - `THRONG_CREDS_BIN` and `GH_REAL_BIN`, which `creds/gh-shim.sh` reads on
  *   every `gh` call to find the credential helper and the real `gh`. A project
  *   value would redirect the shim, and the token it fetches, to another binary.
+ * - `CODEX_HOME`, which the Codex CLI reads on every turn to find its saved
+ *   login. A project value would move the directory
+ *   `assertNoCodexCredentialOnDisk` cleared at boot, reopening the on-disk
+ *   credential route that guard exists to close.
+ * - `OPENAI_BASE_URL`, read by the Codex CLI on every turn. A project value
+ *   would send the injected credential, and the agent's traffic, to another
+ *   host.
  *
  * Ordering is the other half of the guarantee, and it covers less than it may
  * appear to. `applyProjectEnv` runs after `buildAgentConfig`, so a variable
@@ -47,7 +55,8 @@ const ATTACHMENTS_DIRNAME = "attachments";
  * `ADVERTISE_HOST`, `ADVERTISE_PROTOCOL`, `WORKSPACE_DIR`, and the wrapper's
  * `loadEnvOverrides` keys such as `PORT` and `LOG_LEVEL`. Those may be left
  * out of this set. Anything read lazily, after boot, sees the project's value
- * and must be listed here instead — which is why the last four entries are.
+ * and must be listed here instead — which is why every entry from
+ * `THRONG_INIT_TOKEN` down is.
  *
  * Mirrored on the control plane by
  * `Throng.Projects.Project.Validations.EnvironmentVariableKeys` in throngx,
@@ -59,6 +68,7 @@ export const RESERVED_ENV_KEYS: ReadonlySet<string> = new Set([
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
   "OPENAI_API_KEY",
+  "CODEX_API_KEY",
   "HOME",
   "THRONG_CONFIG",
   "THRONG_CREDS_CACHE",
@@ -68,6 +78,8 @@ export const RESERVED_ENV_KEYS: ReadonlySet<string> = new Set([
   "GIT_TERMINAL_PROMPT",
   "THRONG_CREDS_BIN",
   "GH_REAL_BIN",
+  "CODEX_HOME",
+  "OPENAI_BASE_URL",
 ]);
 
 /**

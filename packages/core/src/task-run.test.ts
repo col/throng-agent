@@ -961,6 +961,11 @@ describe("RESERVED_ENV_KEYS", () => {
   // cannot protect them: THRONG_INIT_TOKEN per control-route request (blank
   // disables auth), GIT_TERMINAL_PROMPT by every git invocation, and
   // THRONG_CREDS_BIN / GH_REAL_BIN by the gh shim on every `gh` call.
+  //
+  // The last three are the Codex engine's own lazily-read names, listed here as
+  // well as in the codex adapter's suite: CODEX_API_KEY outranks the key the
+  // adapter injects, CODEX_HOME moves the directory the on-disk credential
+  // guard just cleared, and OPENAI_BASE_URL redirects the API host.
   it.each([
     "HOME",
     "PATH",
@@ -971,6 +976,9 @@ describe("RESERVED_ENV_KEYS", () => {
     "GIT_TERMINAL_PROMPT",
     "THRONG_CREDS_BIN",
     "GH_REAL_BIN",
+    "CODEX_API_KEY",
+    "CODEX_HOME",
+    "OPENAI_BASE_URL",
   ])("reserves %s", (key) => {
     expect(RESERVED_ENV_KEYS.has(key)).toBe(true);
   });
