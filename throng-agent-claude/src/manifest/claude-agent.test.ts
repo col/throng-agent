@@ -404,6 +404,35 @@ describe.each(MODES)("validateClaudeAgent: $mode", ({ prefix, input }) => {
     }
   });
 
+  // "ask me" and bypassPermissions is the one combination the wrapper does not
+  // catch: applyAllowAll only runs under allow-all, so this boots happily and
+  // the agent the caller asked to be consulted is never consulted.
+  it("rejects bypassPermissions under interactions ask", () => {
+    const r = validateClaudeAgent(input({ permission_mode: "bypassPermissions" }, { interactions: { mode: "ask" } }), {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errors).toContainEqual({
+        field: `${prefix}permission_mode`,
+        reason: "must be one of acceptEdits/dontAsk/plan (or absent) under interactions.mode ask",
+      });
+    }
+  });
+
+  it("accepts every other permission_mode under interactions ask", () => {
+    for (const permission_mode of ["acceptEdits", "dontAsk", "plan"]) {
+      const r = validateClaudeAgent(input({ permission_mode }, { interactions: { mode: "ask" } }), {});
+      expect(r.ok).toBe(true);
+    }
+  });
+
+  // auto is deliberately left alone: it means "nobody is asked, the engine's
+  // own permission configuration decides", so bypassPermissions is a coherent
+  // thing to pair with it.
+  it("accepts bypassPermissions under interactions auto", () => {
+    const r = validateClaudeAgent(input({ permission_mode: "bypassPermissions" }, { interactions: { mode: "auto" } }), {});
+    expect(r.ok).toBe(true);
+  });
+
   it("accepts allow-all with bypassPermissions, and with no permission_mode at all", () => {
     for (const keys of [{ permission_mode: "bypassPermissions" }, {}]) {
       const r = validateClaudeAgent(input(keys, { interactions: { mode: "allow-all" } }), {});

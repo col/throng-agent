@@ -252,6 +252,15 @@ The wrapper checks the settings Throng wrote against the mode, so a value the
 caller chose is a contradiction even when it happens to equal the wrapper's own
 default (`acceptEdits`, `workspace-write`, `networkAccessEnabled: false`).
 
+`ask` has one contradiction of its own, and this side is the only thing that
+catches it: `agent.claude.permission_mode: "bypassPermissions"` under
+`interactions.mode: "ask"` is a `400` here, because nothing downstream would
+refuse it — the wrapper's allow-all translation never runs for `ask` — and a
+caller who asked to be consulted would get an agent that bypasses every
+permission instead. `auto` is deliberately left alone: it means "nobody is
+asked, the engine's own permission configuration decides", so any
+`permission_mode` is coherent with it.
+
 `agent.codex.approval_policy` needs no such rule: the wrapper accepts both its
 values under allow-all, and neither means anything else anyway (see below).
 
