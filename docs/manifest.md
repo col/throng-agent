@@ -256,7 +256,7 @@ default (`acceptEdits`, `workspace-write`, `networkAccessEnabled: false`).
 values under allow-all, and neither means anything else anyway (see below).
 
 The rest of the block belongs to the A2A wrapper, is checked for shape here and
-passed through verbatim: `timeoutMs` and `authTimeoutMs` (positive integers; how
+passed through verbatim: `timeoutMs` and `authTimeoutMs` (positive numbers; how
 long an unanswered interaction waits in `ask` mode), `onTimeout` (`fail` or
 `deny`) and `autoAnswer` (a list of rules that answer without a person). Throng
 sets none of them. Any other key is

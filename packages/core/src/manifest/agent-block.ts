@@ -29,7 +29,13 @@ export interface AgentInput {
 
 export type SplitResult = { ok: true; input: AgentInput } | { ok: false; errors: FieldError[] };
 
-const isPositiveInteger = (v: unknown): boolean => typeof v === "number" && Number.isInteger(v) && v > 0;
+/**
+ * What the wrapper's `resolveInteractionPolicy` asks of a timeout: a positive
+ * finite number, integer or not. Being stricter here would be a `400` on a
+ * value the engine would have honoured.
+ */
+const isPositiveNumber = (v: unknown): boolean =>
+  typeof v === "number" && Number.isFinite(v) && v > 0;
 
 /**
  * Splits the `agent` block into the keys every engine shares and the part that
@@ -103,7 +109,7 @@ function validateInteractions(interactions: Record<string, unknown>, errors: Fie
         break;
       case "timeoutMs":
       case "authTimeoutMs":
-        if (!isPositiveInteger(value)) errors.push({ field, reason: "must be a positive integer" });
+        if (!isPositiveNumber(value)) errors.push({ field, reason: "must be a positive number" });
         break;
       case "onTimeout":
         if (value !== "fail" && value !== "deny") errors.push({ field, reason: "must be one of fail/deny" });

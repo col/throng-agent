@@ -168,14 +168,25 @@ describe("splitAgentBlock", () => {
   });
 
   it.each([
-    ["timeoutMs", 0, "must be a positive integer"],
-    ["timeoutMs", 1.5, "must be a positive integer"],
-    ["authTimeoutMs", -1, "must be a positive integer"],
+    ["timeoutMs", 0, "must be a positive number"],
+    ["timeoutMs", "30000", "must be a positive number"],
+    ["timeoutMs", Number.POSITIVE_INFINITY, "must be a positive number"],
+    ["timeoutMs", Number.NaN, "must be a positive number"],
+    ["authTimeoutMs", -1, "must be a positive number"],
     ["onTimeout", "retry", "must be one of fail/deny"],
     ["autoAnswer", {}, "must be a list"],
   ])("rejects a malformed %s (%j)", (key, value, reason) => {
     const r = splitAgentBlock({ platform: "codex", interactions: { [key]: value } }, "codex", platforms);
     expect(r).toEqual({ ok: false, errors: [{ field: `agent.interactions.${key}`, reason }] });
+  });
+
+  // The wrapper's resolveInteractionPolicy asks for a positive finite number,
+  // not an integer: refusing a fractional millisecond here would be a 400 on a
+  // value the engine would have honoured.
+  it.each(["timeoutMs", "authTimeoutMs"])("accepts a fractional %s", (key) => {
+    const interactions = { [key]: 1.5 };
+    const r = splitAgentBlock({ platform: "codex", interactions }, "codex", platforms);
+    expect(r).toEqual({ ok: true, input: expect.objectContaining({ interactions }) });
   });
 
   it("rejects an unknown interactions key on agent.interactions.<key>", () => {
