@@ -44,7 +44,9 @@ describe("buildAgentConfig", () => {
         developer_instructions: "Be careful.",
         web_search_mode: "live",
         sandbox_mode: "danger-full-access",
-        approval_policy: "never",
+        // "on-failure" is the only policy distinguishable from the wrapper's
+        // default, so it is what proves the key is mapped rather than defaulted.
+        approval_policy: "on-failure",
         network_access_enabled: true,
       }),
       "/work/app",
@@ -56,7 +58,7 @@ describe("buildAgentConfig", () => {
     expect(cfg.codex.developerInstructions).toBe("Be careful.");
     expect(cfg.codex.webSearchMode).toBe("live");
     expect(cfg.codex.sandboxMode).toBe("danger-full-access");
-    expect(cfg.codex.approvalPolicy).toBe("never");
+    expect(cfg.codex.approvalPolicy).toBe("on-failure");
     expect(cfg.codex.networkAccessEnabled).toBe(true);
   });
 
@@ -71,6 +73,7 @@ describe("buildAgentConfig", () => {
     expect(cfg.codex.developerInstructions).toBeUndefined();
     expect(cfg.codex.webSearchMode).toBe("disabled");
     expect(cfg.codex.sandboxMode).toBe("workspace-write");
+    expect(cfg.codex.approvalPolicy).toBe("never");
     expect(cfg.codex.networkAccessEnabled).toBe(false);
   });
 
@@ -143,7 +146,7 @@ describe("additional directories", () => {
   it("leaves additionalDirectories unset when both are empty", () => {
     const cfg = buildAgentConfig(manifest({ model: "gpt-5-codex" }), "/work/app");
 
-    expect(cfg.codex.additionalDirectories ?? []).toEqual([]);
+    expect(cfg.codex.additionalDirectories).toEqual([]);
   });
 });
 
