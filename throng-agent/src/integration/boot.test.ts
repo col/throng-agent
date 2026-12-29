@@ -6,13 +6,14 @@ import { TaskRun, type BootDeps } from "@throng/agent-core";
 import { createRegistry } from "../registry.js";
 
 // assertNoAnthropicCredentialInSettings (run for real via the boot below)
-// resolves its default settings path through node:os's homedir(). Vitest's
-// default (worker-thread) pool gives each worker its own process.env copy
-// that native calls like os.homedir() never observe, so mutating
-// process.env.HOME below would silently fail to redirect the guard onto the
-// temp HOME this suite creates — it would keep reading the developer's real
-// ~/.claude/settings.json. Mocking homedir() to track process.env.HOME
-// directly makes the redirection real.
+// resolves its default settings path through node:os's homedir(). Mocking
+// homedir() to track process.env.HOME makes the redirection below independent
+// of which pool vitest runs in: under today's default (`forks`) a worker is a
+// child process, so assigning process.env.HOME reaches the native environment
+// and homedir() would follow it anyway — but under `pool: "threads"` a
+// worker's process.env is a JS-side copy that native calls never observe, and
+// this suite would keep reading the developer's real ~/.claude/settings.json.
+// The mock is what keeps that choice from mattering.
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   return { ...actual, homedir: () => process.env.HOME as string };
