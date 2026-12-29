@@ -122,7 +122,8 @@ jobs:
       # (other platforms' binaries), so it also passes an image missing this
       # platform's engine binary; scripts/check-engine-binaries.mjs finds and runs
       # both (as uid 1000, like E2B), and the negative check deletes the Codex
-      # platform package (as root, which owns the tree) to prove it then fails.
+      # platform package (as root, which owns the tree) to prove it then fails,
+      # naming that package.
       - name: Image test
         run: |
           docker build -f throng-agent/Dockerfile -t img .
@@ -136,11 +137,22 @@ jobs:
           docker run --rm --user 1000 -v "$PWD/scripts/check-engine-binaries.mjs:/tmp/check-engine-binaries.mjs:ro" img \
             sh -c 'node /tmp/check-engine-binaries.mjs "$(npm root -g)/@throng/agent"' \
             || { echo "::error::an engine binary is missing from the image"; exit 1; }
-          # Negative check: a missing platform package must fail, not pass.
-          docker run --rm -v "$PWD/scripts/check-engine-binaries.mjs:/tmp/c.mjs:ro" img sh -c '
+          # Negative check: with the platform package deleted the script must fail,
+          # and fail for that reason. Its output is captured, not streamed: the
+          # expected failure prints an ::error:: line that would otherwise leave an
+          # annotation on a green run. (`if out=$(...)` because a bare failing
+          # assignment would abort the step under `bash -e`.)
+          if out=$(docker run --rm -v "$PWD/scripts/check-engine-binaries.mjs:/tmp/c.mjs:ro" img sh -c '
             rm -rf "$(npm root -g)/@throng/agent/node_modules/@openai/codex-linux-x64" &&
-            if node /tmp/c.mjs "$(npm root -g)/@throng/agent"; then exit 1; else exit 0; fi' \
-            || { echo "::error::the binary check passed with the codex platform package deleted"; exit 1; }
+            node /tmp/c.mjs "$(npm root -g)/@throng/agent"' 2>&1); then
+            echo "::error::the binary check passed with the codex platform package deleted"
+            exit 1
+          fi
+          if ! printf '%s' "$out" | grep -q '@openai/codex-linux-x64 is not installed'; then
+            echo "::error::the binary check failed for an unexpected reason (expected the missing codex platform package):"
+            printf '%s\n' "$out" | sed 's/::error::/error: /'
+            exit 1
+          fi
           docker run -d --name img-cmd -p 18082:8080 img
           curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --retry-max-time 30 localhost:18082/healthz \
             || { echo "::error::the image's CMD never answered /healthz"; docker logs img-cmd; exit 1; }

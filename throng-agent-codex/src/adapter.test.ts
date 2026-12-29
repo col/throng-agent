@@ -2,8 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RESERVED_ENV_KEYS, type AgentInput, type Manifest } from "@throng/agent-core";
-import { log } from "@throng/agent-core";
+import { RESERVED_ENV_KEYS, log, type AgentInput, type Manifest } from "@throng/agent-core";
 import { CodexEngineAdapter } from "./adapter.js";
 import { CODEX_AUTH_ALSO_SCRUB, CODEX_AUTH_SCHEMES } from "./config/credentials.js";
 import type { ResolvedCodexAgent } from "./manifest/codex-agent.js";
@@ -134,7 +133,7 @@ describe("CodexEngineAdapter", () => {
             webSearchMode: undefined,
           },
           interactions: undefined,
-        } as any;
+        } as unknown as Parameters<CodexEngineAdapter["createA2AServer"]>[0];
         await adapter.createA2AServer(config);
         expect(infoSpy).toHaveBeenCalledWith(
           "starting Codex A2A server",

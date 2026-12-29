@@ -9,9 +9,9 @@ Move both wrappers to their current releases: `a2a-claude` 1.1.0 to 1.4.0 and `a
 
 **`server.allowedHosts: ["*"]` in both adapters.** Core 3.3.0 added a Host guard that answers `403`
 to a request arriving on loopback whose `Host` header is not a known loopback or advertised name.
-E2B's in-sandbox forwarder delivers every A2A request on loopback with the sandbox's public name
-(`3030-<id>.e2b.dev`) as `Host`, and E2B scrubs `ADVERTISE_HOST`, so the guard would have refused all
-control-plane traffic once the bump shipped. The sandbox is the trust boundary and the server binds
+E2B's in-sandbox forwarder can deliver A2A requests on loopback with a public `Host`
+(`3030-<id>.e2b.dev`) that the process never learns (E2B scrubs `ADVERTISE_HOST`), in which case the
+guard would refuse them. The sandbox is the trust boundary and the server binds
 `0.0.0.0`, so the guard never applied to non-loopback traffic anyway; `hostname`, `port`,
 `advertiseHost` and `advertiseProtocol` are unchanged. Both adapters pin this in their config tests.
 

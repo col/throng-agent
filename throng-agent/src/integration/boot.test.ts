@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskRun, type BootDeps } from "@throng/agent-core";
 import { createRegistry } from "../registry.js";
@@ -152,10 +152,32 @@ describe("throng-agent boot routing (codex)", () => {
     expect(process.env.OPENAI_API_KEY).toBe("REDACTED");
   });
 
+  it("fails to boot when the suite's HOME holds a ~/.codex/auth.json (positive control)", async () => {
+    // Proves the guard is live in this suite: the same fixture that boots to
+    // ready elsewhere must fail when a login sits where the guard looks. Without
+    // this, the test below could pass merely because the guard is never run.
+    const authPath = join(process.env.HOME as string, ".codex", "auth.json");
+    mkdirSync(dirname(authPath), { recursive: true });
+    writeFileSync(authPath, "{}");
+    try {
+      const tr = new TaskRun(fakeDeps(), createRegistry());
+      expect(await tr.initialise(loadFixture())).toEqual({ ok: true, status: "booting" });
+      await settle();
+      const status = tr.lifecycle.status();
+      expect(status.state).toBe("failed");
+      // injectCredentials failures surface at the "boot" step (the "credentials"
+      // step is the git credential config), so attribute it by message.
+      expect(status.error?.message).toContain(authPath);
+      expect(codexCreate).not.toHaveBeenCalled();
+    } finally {
+      rmSync(authPath, { force: true });
+    }
+  });
+
   it("still reaches ready when the real home holds a ~/.codex/auth.json (the suite's HOME is a temp dir)", async () => {
-    // A stand-in for a developer's real home, outside the suite's temp HOME. A
-    // login saved here would make injectCredentials refuse to boot if the guard
-    // could see it; the homedir() mock is what keeps it out of reach.
+    // Companion to the positive control above, which proves the guard fires on
+    // the suite's HOME. Here the login sits in a stand-in for a developer's real
+    // home, outside that temp HOME, which the homedir() mock keeps out of reach.
     const realHome = mkdtempSync(join(tmpdir(), "throng-agent-realhome-"));
     mkdirSync(join(realHome, ".codex"));
     const authPath = join(realHome, ".codex", "auth.json");
