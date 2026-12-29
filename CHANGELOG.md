@@ -9,14 +9,14 @@ First stable 0.5.x: the v2 agent block and Codex parity, wrapper bumps, and per-
 - **Breaking:** for adapter authors, `EngineAdapter.validateAgent` now receives the validated `AgentInput` rather than the raw manifest.
 - **Manifest:** the `agent` block is restructured into shared `platform`, `auth` and `interactions` keys plus exactly one strict engine section, `agent.claude` or `agent.codex`, matching `platform`. Unknown keys, another engine's section or a stray agent-level key are rejected with a field-level 400 (TX-307).
 - **Manifest:** `CODEX_API_KEY`, `CODEX_HOME` and `OPENAI_BASE_URL` are reserved env keys.
-- **Claude:** the flat `agent` shape is still accepted but deprecated, with one warning per initialise; a flat `permission_mode: bypassPermissions` becomes `interactions.mode: allow-all`, which removes the `AskUserQuestion` tool.
+- **Claude:** the flat `agent` shape is still accepted but deprecated, with one warning per initialise. A flat `permission_mode: bypassPermissions` becomes `interactions.mode: allow-all`, which removes the `AskUserQuestion` tool: a behaviour change for existing manifests.
 - **Claude:** per-turn run options (TX-304): a message may carry `urn:a2a-wrapper:run-options:v1` with `{ model, effort }` and that turn runs on them, while a message without it runs on the initialised model as before. The agent card lists the key under `capabilities.extensions`; there is no allow-list.
 - **Claude:** a2a-claude 1.1.0 → 1.4.0; the Claude Agent SDK is unchanged at 0.3.337.
 - **Codex:** `agent.codex` maps onto a2a-codex with the sandbox's fixed settings, giving a Codex agent parity with Claude for what a Throng task depends on.
 - **Codex:** `CODEX_API_KEY` is always scrubbed, and boot refuses when a Codex login sits on disk, so usage is billed only to the injected credential.
 - **Codex:** a2a-codex 2.1.0 → 2.3.0; the Codex SDK is unchanged at 0.174.0.
-- **npm:** `@a2a-wrapper/core` 3.1.0 → 3.5.0, with its loopback `Host` guard disabled (`server.allowedHosts: ["*"]`) so A2A requests forwarded on loopback inside the sandbox are not refused.
 - **Image:** the image build now fails if either engine's platform binary is missing.
+- **npm:** `@a2a-wrapper/core` 3.1.0 → 3.5.0, with its loopback `Host` guard disabled (`server.allowedHosts: ["*"]`) so A2A requests forwarded on loopback inside the sandbox are not refused.
 
 ## v0.5.0-beta.1 (2026-12-29)
 
@@ -25,14 +25,14 @@ Prerelease for the Codex soak: the v2 agent block and Codex parity (TX-307 A) an
 - **Breaking:** for adapter authors, `EngineAdapter.validateAgent` now receives the validated `AgentInput` rather than the raw manifest.
 - **Manifest:** the `agent` block is restructured into shared `platform`, `auth` and `interactions` keys plus exactly one strict engine section, `agent.claude` or `agent.codex`. Unknown keys, another engine's section or a stray agent-level key are rejected with a field-level 400.
 - **Manifest:** `CODEX_API_KEY`, `CODEX_HOME` and `OPENAI_BASE_URL` are reserved env keys.
-- **Claude:** the flat `agent` shape is still accepted but deprecated, with one warning per initialise; a flat `permission_mode: bypassPermissions` becomes `interactions.mode: allow-all`, which removes the `AskUserQuestion` tool.
+- **Claude:** the flat `agent` shape is still accepted but deprecated, with one warning per initialise. A flat `permission_mode: bypassPermissions` becomes `interactions.mode: allow-all`, which removes the `AskUserQuestion` tool: a behaviour change for existing manifests.
 - **Claude:** a2a-claude 1.1.0 → 1.4.0; the Claude Agent SDK is unchanged at 0.3.337.
 - **Codex:** `agent.codex` accepts `model`, `model_reasoning_effort` (passed via `configOverrides`), `developer_instructions`, `web_search_mode`, sandbox, approval and network settings, and additional directories. Under `allow-all` the sandbox and network are opened and MCP tools are pre-approved.
 - **Codex:** the adapter fixes `skipGitRepoCheck`, a 30-day session TTL and no prompt timeout, since these belong to the sandbox rather than the task.
 - **Codex:** `CODEX_API_KEY` is always scrubbed, and boot refuses when a Codex login sits on disk (`$CODEX_HOME/auth.json` or a keyring login).
 - **Codex:** a2a-codex 2.1.0 → 2.3.0; the Codex SDK is unchanged at 0.174.0. The start-up log gains `developerInstructionsChars` (the length only, not the text).
-- **npm:** `@a2a-wrapper/core` 3.1.0 → 3.5.0, with `server.allowedHosts: ["*"]` in both adapters. Core 3.3.0's loopback `Host` guard would otherwise refuse A2A requests that the sandbox forwarder delivers on loopback; the sandbox is the trust boundary.
 - **Image:** the image build now fails if either engine's platform binary is missing.
+- **npm:** `@a2a-wrapper/core` 3.1.0 → 3.5.0, with `server.allowedHosts: ["*"]` in both adapters. Core 3.3.0's loopback `Host` guard would otherwise refuse A2A requests that the sandbox forwarder delivers on loopback; the sandbox is the trust boundary.
 
 ## v0.4.3-beta.2 (2026-12-29)
 
