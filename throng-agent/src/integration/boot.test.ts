@@ -1,7 +1,7 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskRun, type BootDeps } from "@throng/agent-core";
 import { createRegistry } from "../registry.js";
 
@@ -19,6 +19,23 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => process.env.HOME as string };
 });
 
+// The codex adapter's createA2AServer would start a real Codex-backed server.
+// Mock the a2a-codex entry point so the boot is real up to that call and the
+// config the adapter built is captured for assertion. vi.mock is hoisted above
+// top-level consts, so the shared state is created with vi.hoisted.
+const { captured, codexCreate } = vi.hoisted(() => {
+  const captured: { codex?: unknown } = {};
+  const codexCreate = vi.fn(async (config: unknown) => {
+    captured.codex = config;
+    return { shutdown: async () => {} };
+  });
+  return { captured, codexCreate };
+});
+vi.mock("a2a-codex", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("a2a-codex")>()),
+  createA2AServer: codexCreate,
+}));
+
 // Drive a full boot through the registry with faked bootstrap deps, asserting
 // the claude adapter is selected by agent.platform and the lifecycle reaches ready.
 function fakeDeps(): BootDeps {
@@ -29,6 +46,7 @@ function fakeDeps(): BootDeps {
     deleteCredentialConfig: vi.fn(() => {}),
     injectGitIdentity: vi.fn(() => {}),
     ensureWorkspace: vi.fn(() => {}),
+    downloadAttachments: vi.fn(async () => {}),
     workspaceRoot: "/home/user/workspace",
   };
 }
@@ -86,6 +104,70 @@ describe("throng-agent boot routing", () => {
     if (state === "failed") {
       expect(["credentials", "cloning", "setup"]).not.toContain(tr.lifecycle.status().error?.step);
     }
+  });
+});
+
+describe("throng-agent boot routing (codex)", () => {
+  // CODEX_HOME moves the directory assertNoCodexCredentialOnDisk inspects, so it
+  // is managed alongside the credential variables. Hand-listed for the same
+  // reason as the claude suite: throng-agent-codex does not export its lists.
+  const CODEX_VARS = ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME"];
+  let savedEnv: Record<string, string | undefined>;
+  let savedHome: string | undefined;
+  beforeAll(() => {
+    savedEnv = Object.fromEntries(CODEX_VARS.map((n) => [n, process.env[n]]));
+    savedHome = process.env.HOME;
+    for (const n of CODEX_VARS) delete process.env[n];
+    process.env.HOME = mkdtempSync(join(tmpdir(), "throng-agent-boot-codex-"));
+  });
+  beforeEach(() => {
+    codexCreate.mockClear();
+    captured.codex = undefined;
+  });
+  afterAll(() => {
+    for (const n of CODEX_VARS) {
+      const v = savedEnv[n];
+      if (v === undefined) delete process.env[n];
+      else process.env[n] = v;
+    }
+    if (savedHome === undefined) delete process.env.HOME;
+    else process.env.HOME = savedHome;
+  });
+
+  const loadFixture = () =>
+    JSON.parse(readFileSync(new URL("../../fixtures/manifest-v2-codex.json", import.meta.url), "utf8"));
+
+  it("routes agent.platform=codex through the codex adapter to ready and hands a2a-codex the allow-all config", async () => {
+    const tr = new TaskRun(fakeDeps(), createRegistry());
+    expect(await tr.initialise(loadFixture())).toEqual({ ok: true, status: "booting" });
+    await settle();
+    expect(tr.lifecycle.status().state).toBe("ready");
+    expect(codexCreate).toHaveBeenCalledOnce();
+    const cfg = captured.codex as any;
+    expect(cfg.interactions).toEqual({ mode: "allow-all" });
+    expect(cfg.codex.developerInstructions).toBe("You are working on …");
+    expect(cfg.codex.configOverrides).toEqual({ model_reasoning_effort: "medium" });
+    expect(cfg.codex.skipGitRepoCheck).toBe(true);
+    expect(cfg.codex.webSearchMode).toBe("live");
+    expect(process.env.OPENAI_API_KEY).toBe("REDACTED");
+  });
+
+  it("still reaches ready when the real home holds a ~/.codex/auth.json (the suite's HOME is a temp dir)", async () => {
+    // A stand-in for a developer's real home, outside the suite's temp HOME. A
+    // login saved here would make injectCredentials refuse to boot if the guard
+    // could see it; the homedir() mock is what keeps it out of reach.
+    const realHome = mkdtempSync(join(tmpdir(), "throng-agent-realhome-"));
+    mkdirSync(join(realHome, ".codex"));
+    const authPath = join(realHome, ".codex", "auth.json");
+    writeFileSync(authPath, "{}");
+    expect(existsSync(authPath)).toBe(true);
+    expect(homedir()).toBe(process.env.HOME);
+    expect(homedir()).not.toBe(realHome);
+
+    const tr = new TaskRun(fakeDeps(), createRegistry());
+    expect(await tr.initialise(loadFixture())).toEqual({ ok: true, status: "booting" });
+    await settle();
+    expect(tr.lifecycle.status().state).toBe("ready");
   });
 });
 
