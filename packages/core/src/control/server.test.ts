@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildServer, createControlApp, defaultBootDeps, startControlServer } from "./server.js";
 import { TaskRun, type BootDeps } from "../task-run.js";
 import type { EngineAdapter, ServerHandle } from "../engine/adapter.js";
+import type { AgentInput } from "../manifest/agent-block.js";
 
 const handle: ServerHandle = { shutdown: async () => {} };
 const bootDeps: BootDeps = {
@@ -15,7 +16,7 @@ const bootDeps: BootDeps = {
   workspaceRoot: "/home/user/workspace",
 };
 const adapter: EngineAdapter<any, any> = {
-  validateAgent: (i: any) => ({ ok: true, agent: i.agent }),
+  validateAgent: (i: AgentInput) => ({ ok: true, agent: i }),
   injectCredentials: () => {},
   buildAgentConfig: () => ({}),
   createA2AServer: async () => handle,

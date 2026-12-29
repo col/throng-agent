@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { RESERVED_ENV_KEYS, type Manifest } from "@throng/agent-core";
+import { RESERVED_ENV_KEYS, type AgentInput, type Manifest } from "@throng/agent-core";
 import { CodexEngineAdapter } from "./adapter.js";
 import { CODEX_AUTH_SCHEMES } from "./config/credentials.js";
 import type { ResolvedCodexAgent } from "./manifest/codex-agent.js";
@@ -8,8 +8,20 @@ import type { ResolvedCodexAgent } from "./manifest/codex-agent.js";
 const CREDENTIAL_VARS = CODEX_AUTH_SCHEMES.map((s) => s.env);
 
 describe("CodexEngineAdapter", () => {
-  it("validateAgent rejects a missing agent block", () => {
-    expect(new CodexEngineAdapter().validateAgent({}, {}).ok).toBe(false);
+  // Core owns the agent-block shape checks and hands every adapter an already
+  // split AgentInput, so what is left to pin here is only that the class routes
+  // validateAgent to the Codex block validator rather than accepting anything.
+  it("validateAgent delegates to the Codex agent-block validator", () => {
+    const input: AgentInput = {
+      platform: "codex",
+      auth: undefined,
+      interactions: undefined,
+      section: undefined,
+      legacy: { sandbox_mode: "nope" },
+    };
+    const r = new CodexEngineAdapter().validateAgent(input, {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.some((e) => e.field === "agent.sandbox_mode")).toBe(true);
   });
 
   describe("injectCredentials", () => {

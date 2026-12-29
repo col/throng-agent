@@ -6,6 +6,7 @@ import { deleteCredentialConfig, writeCredentialConfig } from "./creds/config.js
 import { log } from "./log.js";
 import { RESERVED_ENV_KEYS, TaskRun, resolveWorkingDirectory, type BootDeps } from "./task-run.js";
 import type { EngineAdapter, ServerHandle } from "./engine/adapter.js";
+import type { AgentInput } from "./manifest/agent-block.js";
 import type { McpHttpServer, RepoSpec, WorkspaceManifest } from "./manifest/types.js";
 import type { McpProxyHandle } from "./mcp-proxy/index.js";
 
@@ -27,7 +28,7 @@ function deps(over: Partial<BootDeps> = {}): BootDeps {
 
 function adapter(over: Partial<EngineAdapter<any, any>> = {}): EngineAdapter<any, any> {
   return {
-    validateAgent: (input: any) => ({ ok: true, agent: input.agent }),
+    validateAgent: (input: AgentInput) => ({ ok: true, agent: input }),
     injectCredentials: vi.fn(() => {}),
     buildAgentConfig: vi.fn(() => ({})),
     createA2AServer: vi.fn(async () => handle),

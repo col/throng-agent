@@ -1,14 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { validate, validatePrepare } from "./validate.js";
+import type { AgentInput } from "./agent-block.js";
 import type { AgentResult, EngineAdapter } from "../engine/adapter.js";
 
-// Echo adapter: assumes core already checked agent-is-object + platform;
-// echoes the raw agent object as its resolved payload.
-const echo: EngineAdapter<Record<string, unknown>> = {
-  validateAgent: (input): AgentResult<Record<string, unknown>> => ({
-    ok: true,
-    agent: input.agent as Record<string, unknown>,
-  }),
+// Echo adapter: core has already checked agent-is-object + platform and split
+// the block, so this echoes the AgentInput it was handed as its resolved
+// payload — which is what makes the split observable from validate()'s result.
+const echo: EngineAdapter<AgentInput> = {
+  validateAgent: (input): AgentResult<AgentInput> => ({ ok: true, agent: input }),
   injectCredentials: () => {},
   buildAgentConfig: () => ({}),
   createA2AServer: async () => ({ shutdown: async () => {} }),
@@ -29,6 +28,16 @@ describe("validate (registry routing)", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.errors.some((e) => e.field === "agent")).toBe(true);
   });
+  // Core owns both agent-block shape checks, so no adapter ever sees a block
+  // that is absent or not an object; each adapter's validateAgent is handed an
+  // already-split AgentInput and cannot re-check this for itself.
+  it("rejects a non-object agent block", () => {
+    const r = validate({ ...okInput, agent: 5 }, registry);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errors).toContainEqual({ field: "agent", reason: "must be an object" });
+    }
+  });
   it("rejects a missing platform", () => {
     const r = validate({ ...okInput, agent: { model: "m" } }, registry);
     expect(r.ok).toBe(false);
@@ -44,10 +53,53 @@ describe("validate (registry routing)", () => {
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.manifest.platform).toBe("test");
-      expect(r.manifest.agent).toEqual({ platform: "test", model: "m" });
+      expect(r.manifest.agent).toEqual({
+        platform: "test",
+        auth: undefined,
+        interactions: undefined,
+        section: undefined,
+        legacy: { model: "m" },
+      });
       expect(r.adapter).toBe(echo);
       expect("throng_api_token" in r.manifest).toBe(false);
     }
+  });
+  it("hands the adapter the split block: section for its own platform, legacy for the rest", () => {
+    const r = validate(
+      {
+        ...okInput,
+        agent: { platform: "test", test: { model: "m" }, extra: true, interactions: { mode: "auto" } },
+      },
+      registry,
+    );
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.manifest.agent).toEqual({
+        platform: "test",
+        auth: undefined,
+        interactions: { mode: "auto" },
+        section: { model: "m" },
+        legacy: { extra: true },
+      });
+    }
+  });
+  // The adapter must not run on a block core could not split: it would be
+  // judging keys that may not be its own, and its errors would compound a 400
+  // that already explains the real mistake.
+  it("folds splitAgentBlock errors into the 400 and does not call the adapter", () => {
+    const validateAgent = vi.fn(echo.validateAgent);
+    const r = validate(
+      { ...okInput, agent: { platform: "test", other: {} } },
+      { test: { ...echo, validateAgent }, other: echo },
+    );
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errors).toContainEqual({
+        field: "agent.other",
+        reason: "does not belong to platform test",
+      });
+    }
+    expect(validateAgent).not.toHaveBeenCalled();
   });
 });
 

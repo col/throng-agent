@@ -1,6 +1,7 @@
 import type { Env } from "../env.js";
-import type { AdapterRegistry, EngineAdapter } from "../engine/adapter.js";
+import type { AdapterRegistry, AgentResult, EngineAdapter } from "../engine/adapter.js";
 import { log } from "../log.js";
+import { splitAgentBlock, type SplitResult } from "./agent-block.js";
 import type {
   AttachmentSpec,
   BaseManifest,
@@ -36,8 +37,10 @@ export function validate(
   validateWorkspace(input, errors);
 
   // Routing: core reads exactly one reserved sub-field, agent.platform, to pick
-  // the adapter. Everything else in `agent` is the selected adapter's payload.
+  // the adapter. The rest of `agent` is then split into the keys every engine
+  // shares (which core validates) and the selected adapter's own payload.
   let adapter: EngineAdapter<any, any> | undefined;
+  let split: SplitResult | undefined;
   if (!("agent" in input)) {
     errors.push({ field: "agent", reason: "is required" });
   } else if (!isObject(input.agent)) {
@@ -51,13 +54,26 @@ export function validate(
       });
     } else {
       adapter = registry[platform];
+      // Every registered platform, so a section naming another engine can be
+      // rejected by name rather than silently ignored.
+      split = splitAgentBlock(input.agent, platform, Object.keys(registry));
     }
   }
 
-  // Delegate the rest of the agent block to the selected adapter (only when one
-  // was resolved — otherwise the routing errors above already explain the 400).
-  const agentResult = adapter ? adapter.validateAgent(input, env) : undefined;
-  if (agentResult && !agentResult.ok) errors.push(...agentResult.errors);
+  // Delegate the engine's own part of the block to the selected adapter (only
+  // when one was resolved — otherwise the routing errors above already explain
+  // the 400). A block core could not split is not handed over at all: the
+  // adapter would be judging keys that may not be its own, and its errors would
+  // pile onto a 400 that already names the real mistake.
+  let agentResult: AgentResult<any> | undefined;
+  if (adapter && split) {
+    if (split.ok) {
+      agentResult = adapter.validateAgent(split.input, env);
+      if (!agentResult.ok) errors.push(...agentResult.errors);
+    } else {
+      errors.push(...split.errors);
+    }
+  }
 
   validateUserIdentity(input.user_identity, errors);
   validateMcpServers(input.mcp_servers, input.credentials, errors);
