@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RESERVED_ENV_KEYS, type AgentInput, type Manifest } from "@throng/agent-core";
+import { log } from "@throng/agent-core";
 import { CodexEngineAdapter } from "./adapter.js";
 import { CODEX_AUTH_ALSO_SCRUB, CODEX_AUTH_SCHEMES } from "./config/credentials.js";
 import type { ResolvedCodexAgent } from "./manifest/codex-agent.js";
@@ -19,6 +20,12 @@ import type { ResolvedCodexAgent } from "./manifest/codex-agent.js";
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   return { ...actual, homedir: () => process.env.HOME as string };
+});
+
+// Mock a2a-codex to avoid dependency on the actual createA2AServer implementation.
+vi.mock("a2a-codex", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("a2a-codex")>();
+  return { ...actual, createA2AServer: vi.fn().mockResolvedValue({}) };
 });
 
 // Derived, not hand-maintained, so it can't drift from what applyAuth actually touches.
@@ -111,6 +118,32 @@ describe("CodexEngineAdapter", () => {
       // it was rather than half-scrubbed.
       expect(process.env.OPENAI_API_KEY).toBeUndefined();
       expect(process.env.CODEX_API_KEY).toBe("sk-ambient-codex");
+    });
+  });
+
+  describe("createA2AServer", () => {
+    it("logs the developer instructions length, never the text", async () => {
+      const infoSpy = vi.spyOn(log, "info");
+      try {
+        const adapter = new CodexEngineAdapter();
+        const config = {
+          codex: {
+            developerInstructions: "abc",
+            sandboxMode: undefined,
+            approvalPolicy: undefined,
+            webSearchMode: undefined,
+          },
+          interactions: undefined,
+        } as any;
+        await adapter.createA2AServer(config);
+        expect(infoSpy).toHaveBeenCalledWith(
+          "starting Codex A2A server",
+          expect.objectContaining({ developerInstructionsChars: 3 }),
+        );
+        expect(JSON.stringify(infoSpy.mock.calls)).not.toContain("abc");
+      } finally {
+        infoSpy.mockRestore();
+      }
     });
   });
 });

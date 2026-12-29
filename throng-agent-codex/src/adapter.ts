@@ -44,6 +44,7 @@ export class CodexEngineAdapter
       webSearchMode: config.codex?.webSearchMode,
       modelReasoningEffort: config.codex?.configOverrides?.model_reasoning_effort,
       interactions: config.interactions?.mode,
+      developerInstructionsChars: config.codex?.developerInstructions?.length ?? 0,
     });
     const handle: CodexServerHandle = await createA2AServer(config);
     return handle;
