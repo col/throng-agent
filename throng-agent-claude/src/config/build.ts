@@ -125,6 +125,11 @@ export function buildAgentConfig(
     // stays `working` and blocks later turns on the same contextId. Accepted:
     // the alternative is killing hours-long legitimate work.
     timeouts: { prompt: 0 },
+    // Lets Throng switch a session's model mid-conversation: each message may
+    // carry `urn:a2a-wrapper:run-options:v1` ({ model, effort }), and the card
+    // advertises the key so Throng knows this image honours it. No allow-list —
+    // Throng validates the model against its own catalogue.
+    features: { runOptions: true },
   };
 
   // Verbatim: core validated the keys and a2a-claude's applyAllowAll owns what

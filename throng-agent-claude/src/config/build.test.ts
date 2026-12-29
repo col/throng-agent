@@ -54,6 +54,16 @@ describe("buildAgentConfig", () => {
     expect(cfg.timeouts.prompt).toBe(0);
   });
 
+  // Throng switches a session's model mid-conversation by sending per-turn run
+  // options; the wrapper ignores them unless the feature is on.
+  it("enables per-turn run options with no model allow-list", () => {
+    const cfg = buildAgentConfig(manifest({}), "/work/app");
+    expect(cfg.features.runOptions).toBe(true);
+    expect(cfg.features.runOptionsAllowedModels ?? []).toEqual([]);
+    // Deep-merged, so the wrapper's other feature defaults survive.
+    expect(cfg.features.emitThinkingEvents).toBe(true);
+  });
+
   // The wrapper defaults marketplaces/enabledPlugins to {}, and omits the SDK
   // settings tier entirely while they are empty — so "no plugins" is {}, not unset.
   it("leaves the plugin channel empty when no plugins are configured", () => {
