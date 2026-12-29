@@ -45,7 +45,11 @@ describe("CodexEngineAdapter", () => {
       process.env.OPENAI_API_KEY = "sk-ambient";
       new CodexEngineAdapter().injectCredentials({
         platform: "codex",
-        agent: { keys: {}, auth: { type: "api_key", token: "sk-c" } },
+        agent: {
+          section: { model: "gpt-5-codex" },
+          auth: { type: "api_key", token: "sk-c" },
+          interactions: undefined,
+        },
       } as unknown as Manifest<ResolvedCodexAgent>);
       expect(process.env.OPENAI_API_KEY).toBe("sk-c");
     });
@@ -54,7 +58,7 @@ describe("CodexEngineAdapter", () => {
       process.env.OPENAI_API_KEY = "sk-ambient";
       new CodexEngineAdapter().injectCredentials({
         platform: "codex",
-        agent: { keys: {}, auth: null },
+        agent: { section: { model: "gpt-5-codex" }, auth: null, interactions: undefined },
       } as unknown as Manifest<ResolvedCodexAgent>);
       expect(process.env.OPENAI_API_KEY).toBe("sk-ambient");
     });
