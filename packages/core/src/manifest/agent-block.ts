@@ -124,6 +124,9 @@ function validateInteractions(interactions: Record<string, unknown>, errors: Fie
   }
 }
 
+/** The three ways an `autoAnswer` rule can answer; the wrapper requires exactly one. */
+const ANSWER_KEYS = ["kind", "optionId", "decline"] as const;
+
 /**
  * The shape of each `autoAnswer` rule, and the one conflict `allow-all` has
  * with one. Both are things the wrapper refuses after `/api/initialise` has
@@ -132,9 +135,13 @@ function validateInteractions(interactions: Record<string, unknown>, errors: Fie
  * under `allow-all` is what `nonApprovingRuleConflicts` reports to
  * `assertNoAllowAllConflict`. Checked here, both are a field-level `400`.
  *
- * Only the rule's own frame is judged. What is inside `match` is the wrapper's
- * vocabulary (`kind`, `risk`, `tool`, `mcpServer`, ...) and Throng does not own
- * it, so a key or value in there is still the wrapper's to accept or refuse.
+ * Only structure is judged: that there is a `match` and an `answer`, and that
+ * the answer picks exactly one of the three ways to answer — the rules
+ * `resolveInteractionPolicy` applies itself, with no reading of what any value
+ * means. What is inside `match` is the wrapper's vocabulary (`kind`, `risk`,
+ * `tool`, `mcpServer`, ...) and Throng does not own it, so a key or value in
+ * there is still the wrapper's to accept or refuse; so is whether a given
+ * `kind` or `optionId` counts as an approval.
  */
 function validateAutoAnswer(
   rules: unknown[],
@@ -147,12 +154,23 @@ function validateAutoAnswer(
       errors.push({ field, reason: "must be an object with match and answer" });
       return;
     }
+    // Counted the way the wrapper counts it: a key explicitly set to undefined
+    // is an absent key there, so it is one here too — core must not refuse a
+    // rule the wrapper would have run.
+    const answer = rule.answer;
+    if (ANSWER_KEYS.filter((k) => answer[k] !== undefined).length !== 1) {
+      errors.push({
+        field: `${field}.answer`,
+        reason: `must set exactly one of ${ANSWER_KEYS.join(", ")}`,
+      });
+      return;
+    }
     // Neither engine can ask anybody under allow-all (claude runs with
     // bypassPermissions, codex `exec` has no interaction flow at all), so a
     // rule that declines could never be honoured and the wrapper refuses it
     // rather than ignoring it. An engine's own deny list is where a tool is
     // kept out under allow-all.
-    if (mode === "allow-all" && rule.answer.decline === true) {
+    if (mode === "allow-all" && answer.decline === true) {
       errors.push({
         field: `${field}.answer`,
         reason: "must be an approval (decline: true is refused) under interactions.mode allow-all",

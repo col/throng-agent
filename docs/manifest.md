@@ -235,10 +235,11 @@ What `allow-all` actually becomes:
   throng and Linear tools callable at all: under `never` Codex cannot prompt for
   approval, so an unapproved MCP tool call simply fails.
 
-A section setting that contradicts the mode is rejected **at validation** — the
-wrapper would refuse the same combination at start-up, which is a boot failure
-after `/api/initialise` has already answered `202`, where this is a field-level
-`400` the caller can act on:
+A setting that contradicts the mode — in an engine section, or in the
+`interactions` block itself — is rejected **at validation**. The wrapper would
+refuse the same combination at start-up, which is a boot failure after
+`/api/initialise` has already answered `202`, where this is a field-level `400`
+the caller can act on:
 
 - `agent.claude.permission_mode` present and not `bypassPermissions`.
 - `agent.codex.sandbox_mode` present and not `danger-full-access`.
@@ -271,13 +272,21 @@ long an unanswered interaction waits in `ask` mode), `onTimeout` (`fail` or
 sets none of them. Any other key is
 `agent.interactions.<key>: is not an interactions setting`.
 
-Each `autoAnswer` rule is `{ "match": { … }, "answer": { … } }`, and that frame
-is all this side checks — anything else is
+Each `autoAnswer` rule is `{ "match": { … }, "answer": { … } }`, where `answer`
+sets exactly one of `kind`, `optionId` and `decline`. That much is structure, so
+this side checks it: a rule that is not an object with both parts is
 `agent.interactions.autoAnswer[<i>]: must be an object with match and answer`,
-which is what the wrapper would otherwise throw over while the server was
-already starting. What goes *inside* `match` (`kind`, `risk`, `tool`, `action`,
-`mcpServer`, `mcpTool`) and inside `answer` (`kind`, `optionId`, `decline`) is
-the wrapper's own vocabulary, forwarded unread.
+and an answer setting none or several of the three is
+`agent.interactions.autoAnswer[<i>].answer: must set exactly one of kind,
+optionId, decline` — both of them things the wrapper would otherwise throw over
+while the server was already starting.
+
+Nothing else about a rule is read here. The keys inside `match` (`kind`, `risk`,
+`tool`, `action`, `mcpServer`, `mcpTool`) and the *values* of an answer — which
+`kind` or `optionId` the engine offers, and whether it counts as an approval —
+are the wrapper's own vocabulary, forwarded unread. The one exception is the
+bullet above: under `allow-all`, `answer.decline: true` is refused here, because
+that much needs no vocabulary to recognise.
 
 ### `agent.claude`
 
