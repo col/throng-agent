@@ -113,18 +113,27 @@ export function validateClaudeAgent(
       reason: "must be one of acceptEdits/dontAsk/plan/bypassPermissions",
     });
   }
-  // a2a-claude refuses the combination at start-up (allow-all sets
+  // Two ways the two permission statements can contradict each other. Under
+  // allow-all, a2a-claude refuses the combination at start-up (allow-all sets
   // bypassPermissions itself); caught here it is a field-level 400 at the API
-  // boundary rather than a boot failure after initialise returned 202.
-  if (
-    interactions?.mode === "allow-all" &&
-    "permission_mode" in a &&
-    a.permission_mode !== "bypassPermissions"
-  ) {
-    errors.push({
-      field: `${prefix}permission_mode`,
-      reason: "must be bypassPermissions (or absent) under interactions.mode allow-all",
-    });
+  // boundary rather than a boot failure after initialise returned 202. Under
+  // ask, nothing downstream refuses anything — applyAllowAll only runs for
+  // allow-all — so a caller who wrote "ask me" would boot an agent running
+  // with bypass that is never asked. `auto` is deliberately left alone: it
+  // means "nobody is asked, the engine's own configuration decides", which is
+  // exactly what a permission_mode is for.
+  if ("permission_mode" in a) {
+    if (interactions?.mode === "allow-all" && a.permission_mode !== "bypassPermissions") {
+      errors.push({
+        field: `${prefix}permission_mode`,
+        reason: "must be bypassPermissions (or absent) under interactions.mode allow-all",
+      });
+    } else if (interactions?.mode === "ask" && a.permission_mode === "bypassPermissions") {
+      errors.push({
+        field: `${prefix}permission_mode`,
+        reason: "must be one of acceptEdits/dontAsk/plan (or absent) under interactions.mode ask",
+      });
+    }
   }
   if ("model" in a && typeof a.model !== "string") {
     errors.push({ field: `${prefix}model`, reason: "must be a string" });
