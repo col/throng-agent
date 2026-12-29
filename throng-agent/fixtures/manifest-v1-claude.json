@@ -1,0 +1,61 @@
+{
+  "repos": [
+    {
+      "url": "https://github.com/acme/app",
+      "ref": "main",
+      "dest": "app",
+      "primary": true
+    }
+  ],
+  "setup_commands": [
+    "npm ci"
+  ],
+  "credentials": {
+    "url": "https://throng.example/api/credentials",
+    "token": "REDACTED"
+  },
+  "user_identity": {
+    "name": "Throng Agent",
+    "email": "agent@throng.dev"
+  },
+  "attachments": [
+    {
+      "filename": "brief.pdf",
+      "content_type": "application/pdf",
+      "url": "https://storage.example/brief.pdf"
+    }
+  ],
+  "mcp_servers": {
+    "throng": {
+      "type": "http",
+      "url": "https://throng.example/orgs/00000000-0000-0000-0000-000000000000/mcp",
+      "headers": {
+        "Authorization": "Bearer REDACTED"
+      }
+    }
+  },
+  "env": {},
+  "secrets": {},
+  "agent": {
+    "platform": "claude",
+    "auth": {
+      "type": "oauth",
+      "token": "REDACTED"
+    },
+    "model": "claude-opus-5",
+    "effort": "medium",
+    "thinking": {
+      "type": "adaptive"
+    },
+    "plugins": [
+      {
+        "name": "superpowers",
+        "marketplace": "obra/superpowers-marketplace",
+        "marketplace_id": "superpowers-marketplace",
+        "ref": "main"
+      }
+    ],
+    "permission_mode": "bypassPermissions",
+    "system_prompt_append": "You are working on …"
+  }
+}
