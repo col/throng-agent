@@ -56,12 +56,12 @@ describe("ClaudeEngineAdapter", () => {
       platform: "claude",
       auth: undefined,
       interactions: undefined,
-      section: undefined,
-      legacy: { effort: "turbo" },
+      section: { effort: "turbo" },
+      legacy: {},
     };
     const r = a.validateAgent(input, {});
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.errors.some((e) => e.field === "agent.effort")).toBe(true);
+    if (!r.ok) expect(r.errors.some((e) => e.field === "agent.claude.effort")).toBe(true);
   });
 
   it("classifyBootError names plugins when a marketplace is configured", () => {

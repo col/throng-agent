@@ -15,7 +15,7 @@ const manifest = (
   mcp_servers: {},
   setup_commands: [],
   platform: "claude",
-  agent: { keys, plugins, auth: null },
+  agent: { keys, plugins, auth: null, interactions: undefined, legacy: false },
   ...over,
 });
 
@@ -267,5 +267,27 @@ describe("mcp servers", () => {
     const config = buildAgentConfig(manifest({}, EMPTY_PLUGINS, { mcp_servers: {} }), "/workspace/app");
 
     expect(config.mcp ?? {}).toEqual({});
+  });
+});
+
+describe("interactions", () => {
+  it("passes interactions through verbatim", () => {
+    const m = manifest({}, EMPTY_PLUGINS, {
+      agent: {
+        keys: {},
+        plugins: EMPTY_PLUGINS,
+        auth: null,
+        interactions: { mode: "allow-all" },
+        legacy: false,
+      },
+    });
+
+    // Verbatim: a2a-claude's applyAllowAll is what turns the mode into
+    // permission settings, at server creation.
+    expect(buildAgentConfig(m, "/workspace/app").interactions).toEqual({ mode: "allow-all" });
+  });
+
+  it("leaves interactions unset when the manifest carries none", () => {
+    expect(buildAgentConfig(manifest({}), "/workspace/app").interactions).toBeUndefined();
   });
 });
