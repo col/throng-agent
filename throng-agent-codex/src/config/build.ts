@@ -93,6 +93,11 @@ export function buildAgentConfig(
       port: Number(process.env.A2A_PORT ?? 3030),
       advertiseHost: process.env.ADVERTISE_HOST ?? "localhost",
       advertiseProtocol: (process.env.ADVERTISE_PROTOCOL ?? "https") as "http" | "https",
+      // Core 3.3.0 refuses a loopback request whose Host it does not know. E2B
+      // forwards into the sandbox with a hostname the process never learns, so
+      // the guard is switched off; the sandbox is the trust boundary and the
+      // server already binds every interface.
+      allowedHosts: ["*"],
     },
     codex,
     // `cleanupInterval` is deliberately left to the wrapper: it only controls

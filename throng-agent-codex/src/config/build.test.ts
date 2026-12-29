@@ -106,6 +106,16 @@ describe("buildAgentConfig", () => {
     }
   });
 
+  // Core 3.3.0 refuses a loopback request whose Host it does not know. E2B
+  // forwards into the sandbox with a hostname the process never learns, so the
+  // guard is switched off; the sandbox is the trust boundary and the server
+  // already binds every interface.
+  it("disables the wrapper's loopback Host guard", () => {
+    const cfg = buildAgentConfig(manifest({ model: "gpt-5-codex" }), "/work/app");
+    expect(cfg.server.allowedHosts).toEqual(["*"]);
+    expect(cfg.server.hostname).toBe("0.0.0.0");
+  });
+
   it("advertises https by default and http when ADVERTISE_PROTOCOL is set", () => {
     const prev = process.env.ADVERTISE_PROTOCOL;
     try {
