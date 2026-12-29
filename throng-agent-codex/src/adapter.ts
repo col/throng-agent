@@ -2,7 +2,11 @@ import { createA2AServer, type AgentConfig, type ServerHandle as CodexServerHand
 import type { AgentInput, AgentResult, EngineAdapter, Env, Manifest, ServerHandle } from "@throng/agent-core";
 import { applyAuth, log } from "@throng/agent-core";
 import { buildAgentConfig } from "./config/build.js";
-import { CODEX_AUTH_SCHEMES } from "./config/credentials.js";
+import {
+  assertNoCodexCredentialOnDisk,
+  CODEX_AUTH_ALSO_SCRUB,
+  CODEX_AUTH_SCHEMES,
+} from "./config/credentials.js";
 import { validateCodexAgent, type ResolvedCodexAgent } from "./manifest/codex-agent.js";
 
 export class CodexEngineAdapter
@@ -13,7 +17,8 @@ export class CodexEngineAdapter
   }
 
   injectCredentials(manifest: Manifest<ResolvedCodexAgent>): void {
-    applyAuth(manifest.agent.auth, CODEX_AUTH_SCHEMES);
+    assertNoCodexCredentialOnDisk();
+    applyAuth(manifest.agent.auth, CODEX_AUTH_SCHEMES, CODEX_AUTH_ALSO_SCRUB);
     if (manifest.agent.auth === null) {
       log.warn(
         "no credential resolved from agent.auth or the environment; agent requests will fail unless another auth path is configured",
