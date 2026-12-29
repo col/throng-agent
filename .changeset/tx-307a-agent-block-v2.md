@@ -57,5 +57,5 @@ exists, or `$CODEX_HOME/config.toml` parks the login in a keyring. `RESERVED_ENV
 the account or the API host.
 
 **Breaking for adapter authors:** `EngineAdapter.validateAgent` now receives `AgentInput` instead of
-the raw `agent` object. An adapter reads its own `input.section`, rejects every key in `input.legacy`,
-and gets `input.interactions` already validated.
+the raw manifest it used to read `agent` out of itself. An adapter reads its own `input.section`,
+rejects every key in `input.legacy`, and gets `input.interactions` already validated.
