@@ -122,6 +122,14 @@ export function buildAgentConfig(
     timeouts: { prompt: 0 },
   };
 
+  // Verbatim: core validated the keys and a2a-claude's applyAllowAll owns what
+  // the mode does to the permission settings. The cast bridges core's
+  // structural twin of InteractionsConfig, whose `autoAnswer` entries stay
+  // `unknown[]` because core cannot import the wrapper's rule type.
+  if (manifest.agent.interactions) {
+    overrides.interactions = manifest.agent.interactions as AgentConfig["interactions"];
+  }
+
   // `mcp` is a sibling of `claude` on AgentConfig, not a field inside it.
   // `headers` holds a live bearer token and must never be logged. Attached
   // only when non-empty so an empty map never displaces a2a-claude's reserved

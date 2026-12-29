@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { splitAgentBlock, type AgentInput } from "@throng/agent-core";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { log, splitAgentBlock, type AgentInput } from "@throng/agent-core";
 import { validateClaudeAgent } from "./claude-agent.js";
 
 // Core splits the `agent` block before any adapter sees it, so the fixtures below
@@ -10,6 +10,36 @@ const agentInput = (agent: Record<string, unknown>): AgentInput => {
   if (!split.ok) throw new Error(`not a splittable agent block: ${JSON.stringify(split.errors)}`);
   return split.input;
 };
+
+/** The v2 shape: the engine's keys inside `agent.claude`, anything else at agent level. */
+const v2Input = (claude: Record<string, unknown>, rest: Record<string, unknown> = {}): AgentInput =>
+  agentInput({ claude, ...rest });
+
+/** The deprecated flat shape: the engine's keys sitting directly on `agent`. */
+const legacyInput = (keys: Record<string, unknown>, rest: Record<string, unknown> = {}): AgentInput =>
+  agentInput({ ...keys, ...rest });
+
+/** A rule that holds in both shapes, with the field prefix each one reports under. */
+interface Mode {
+  mode: string;
+  prefix: string;
+  input: (keys: Record<string, unknown>, rest?: Record<string, unknown>) => AgentInput;
+}
+const MODES: Mode[] = [
+  { mode: "v2", prefix: "agent.claude.", input: v2Input },
+  { mode: "legacy", prefix: "agent.", input: legacyInput },
+];
+
+// The flat shape warns once per validation, and most fixtures here are flat, so
+// the real log.warn would bury the suite's output in deprecation lines. Silenced
+// for every test; the warning's own tests assert on this spy.
+let warn: MockInstance<typeof log.warn>;
+beforeEach(() => {
+  warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("validateClaudeAgent", () => {
   it("rejects an unknown permission mode", () => {
@@ -241,4 +271,154 @@ describe("validateClaudeAgent", () => {
       }
     },
   );
+});
+
+describe("validateClaudeAgent: the agent.claude section", () => {
+  it("reads the section and reports its errors under agent.claude.*", () => {
+    const r = validateClaudeAgent(v2Input({ effort: "huge" }), {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.map((e) => e.field)).toEqual(["agent.claude.effort"]);
+  });
+
+  it("keeps the section's keys and does not flag the result legacy", () => {
+    const r = validateClaudeAgent(v2Input({ model: "claude-opus-5", permission_mode: "plan" }), {});
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.agent.keys).toEqual({ model: "claude-opus-5", permission_mode: "plan" });
+      expect(r.agent.legacy).toBe(false);
+    }
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("rejects a key the section does not define", () => {
+    const r = validateClaudeAgent(v2Input({ nonsense: 1 }), {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errors).toContainEqual({
+        field: "agent.claude.nonsense",
+        reason: "is not a claude setting",
+      });
+    }
+  });
+
+  // auth is an agent-level key the split lifts out; nested in the section it
+  // would otherwise ride along in `keys` as a second, plaintext copy of the token.
+  it("rejects auth nested inside the section", () => {
+    const r = validateClaudeAgent(v2Input({ auth: { type: "api_key", token: "sk-nested" } }), {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errors).toContainEqual({
+        field: "agent.claude.auth",
+        reason: "is not a claude setting",
+      });
+    }
+  });
+
+  it("rejects flat keys sent alongside a section", () => {
+    const r = validateClaudeAgent(agentInput({ claude: {}, permission_mode: "plan" }), {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errors).toEqual([{ field: "agent.permission_mode", reason: "belongs in agent.claude" }]);
+    }
+  });
+
+  it("reports plugin errors under the section path", () => {
+    const r = validateClaudeAgent(v2Input({ plugins: [{ path: "/opt/p" }] }), {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors[0]!.field).toBe("agent.claude.plugins[0].path");
+  });
+
+  it("carries an explicit interactions block through", () => {
+    const r = validateClaudeAgent(v2Input({}, { interactions: { mode: "ask" } }), {});
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.agent.interactions).toEqual({ mode: "ask" });
+  });
+});
+
+describe("validateClaudeAgent: the deprecated flat shape", () => {
+  it("reads the flat keys, flags the result legacy, and warns once with the key list", () => {
+    const r = validateClaudeAgent(legacyInput({ model: "claude-opus-5", permission_mode: "plan" }), {});
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.agent.keys).toEqual({ model: "claude-opus-5", permission_mode: "plan" });
+      expect(r.agent.legacy).toBe(true);
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      "agent block uses the deprecated flat claude shape; move these keys into agent.claude",
+      { keys: ["model", "permission_mode"] },
+    );
+  });
+
+  it("stays quiet when the block carries no flat keys at all", () => {
+    const r = validateClaudeAgent(legacyInput({}, { auth: { type: "api_key", token: "sk-1" } }), {});
+    expect(r.ok).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("translates permission_mode bypassPermissions into interactions allow-all", () => {
+    const r = validateClaudeAgent(legacyInput({ permission_mode: "bypassPermissions" }), {});
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.agent.interactions).toEqual({ mode: "allow-all" });
+      expect(r.agent.keys.permission_mode).toBe("bypassPermissions");
+    }
+  });
+
+  // Review Focus 2: today's boot manifest. Only bypassPermissions translates —
+  // every other mode keeps working exactly as it did, with no interactions set.
+  it("leaves permission_mode plan as plan, with no interactions", () => {
+    const r = validateClaudeAgent(legacyInput({ permission_mode: "plan" }), {});
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.agent.keys.permission_mode).toBe("plan");
+      expect(r.agent.interactions).toBeUndefined();
+    }
+  });
+
+  it("does not overwrite an interactions block the caller sent", () => {
+    const r = validateClaudeAgent(
+      legacyInput({ permission_mode: "bypassPermissions" }, { interactions: { mode: "auto" } }),
+      {},
+    );
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.agent.interactions).toEqual({ mode: "auto" });
+  });
+
+  it("rejects a flat key that is not a claude setting", () => {
+    const r = validateClaudeAgent(legacyInput({ foo: 1 }), {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors).toEqual([{ field: "agent.foo", reason: "is not a claude setting" }]);
+  });
+});
+
+describe.each(MODES)("validateClaudeAgent: $mode", ({ prefix, input }) => {
+  it("rejects a non-bypass permission_mode under interactions allow-all", () => {
+    const r = validateClaudeAgent(input({ permission_mode: "plan" }, { interactions: { mode: "allow-all" } }), {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errors).toContainEqual({
+        field: `${prefix}permission_mode`,
+        reason: "must be bypassPermissions (or absent) under interactions.mode allow-all",
+      });
+    }
+  });
+
+  it("accepts allow-all with bypassPermissions, and with no permission_mode at all", () => {
+    for (const keys of [{ permission_mode: "bypassPermissions" }, {}]) {
+      const r = validateClaudeAgent(input(keys, { interactions: { mode: "allow-all" } }), {});
+      expect(r.ok).toBe(true);
+    }
+  });
+
+  it("rejects system_prompt_append together with custom_system_prompt", () => {
+    const r = validateClaudeAgent(input({ system_prompt_append: "a", custom_system_prompt: "b" }), {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errors).toContainEqual({
+        field: `${prefix}custom_system_prompt`,
+        reason: "cannot be combined with system_prompt_append",
+      });
+    }
+  });
 });
