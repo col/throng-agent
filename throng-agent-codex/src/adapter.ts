@@ -1,5 +1,5 @@
 import { createA2AServer, type AgentConfig, type ServerHandle as CodexServerHandle } from "a2a-codex";
-import type { AgentResult, EngineAdapter, Env, Manifest, ServerHandle } from "@throng/agent-core";
+import type { AgentInput, AgentResult, EngineAdapter, Env, Manifest, ServerHandle } from "@throng/agent-core";
 import { applyAuth, log } from "@throng/agent-core";
 import { buildAgentConfig } from "./config/build.js";
 import { CODEX_AUTH_SCHEMES } from "./config/credentials.js";
@@ -8,7 +8,7 @@ import { validateCodexAgent, type ResolvedCodexAgent } from "./manifest/codex-ag
 export class CodexEngineAdapter
   implements EngineAdapter<ResolvedCodexAgent, Required<AgentConfig>>
 {
-  validateAgent(input: Record<string, unknown>, env: Env): AgentResult<ResolvedCodexAgent> {
+  validateAgent(input: AgentInput, env: Env): AgentResult<ResolvedCodexAgent> {
     return validateCodexAgent(input, env);
   }
 

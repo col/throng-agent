@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RESERVED_ENV_KEYS, type Manifest } from "@throng/agent-core";
+import { RESERVED_ENV_KEYS, type AgentInput, type Manifest } from "@throng/agent-core";
 import { ClaudeEngineAdapter } from "./adapter.js";
 import { CLAUDE_AUTH_ALSO_SCRUB, CLAUDE_AUTH_SCHEMES } from "./config/credentials.js";
 import type { ResolvedClaudeAgent } from "./manifest/claude-agent.js";
@@ -47,9 +47,21 @@ describe("ClaudeEngineAdapter", () => {
     else process.env.HOME = savedHome;
   });
 
-  it("validateAgent rejects a missing agent block", () => {
+  // Core owns the agent-block shape checks and hands every adapter an already
+  // split AgentInput, so what is left to pin here is only that the class routes
+  // validateAgent to the Claude block validator rather than accepting anything.
+  it("validateAgent delegates to the Claude agent-block validator", () => {
     const a = new ClaudeEngineAdapter();
-    expect(a.validateAgent({}, {}).ok).toBe(false);
+    const input: AgentInput = {
+      platform: "claude",
+      auth: undefined,
+      interactions: undefined,
+      section: undefined,
+      legacy: { effort: "turbo" },
+    };
+    const r = a.validateAgent(input, {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.some((e) => e.field === "agent.effort")).toBe(true);
   });
 
   it("classifyBootError names plugins when a marketplace is configured", () => {

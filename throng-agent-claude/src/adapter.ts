@@ -1,5 +1,5 @@
 import { createA2AServer, type AgentConfig, type ServerHandle as ClaudeServerHandle } from "a2a-claude";
-import type { AgentResult, EngineAdapter, Env, Manifest, ServerHandle } from "@throng/agent-core";
+import type { AgentInput, AgentResult, EngineAdapter, Env, Manifest, ServerHandle } from "@throng/agent-core";
 import { applyAuth, log } from "@throng/agent-core";
 import { buildAgentConfig } from "./config/build.js";
 import {
@@ -16,7 +16,7 @@ const PLUGIN_FAILURE = /did not load|plugin preflight/i;
 export class ClaudeEngineAdapter
   implements EngineAdapter<ResolvedClaudeAgent, Required<AgentConfig>>
 {
-  validateAgent(input: Record<string, unknown>, env: Env): AgentResult<ResolvedClaudeAgent> {
+  validateAgent(input: AgentInput, env: Env): AgentResult<ResolvedClaudeAgent> {
     return validateClaudeAgent(input, env);
   }
 

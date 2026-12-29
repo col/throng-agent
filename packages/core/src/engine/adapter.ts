@@ -1,4 +1,5 @@
 import type { Env } from "../env.js";
+import type { AgentInput } from "../manifest/agent-block.js";
 import type { Manifest } from "../manifest/types.js";
 import type { FieldError } from "../manifest/types.js";
 
@@ -22,11 +23,13 @@ export type AgentResult<TAgent> =
  * TConfig — the engine server config produced from the manifest.
  */
 export interface EngineAdapter<TAgent = unknown, TConfig = unknown> {
-  /** Validate + resolve the engine-specific parts of the raw manifest.
-   *  Receives the full raw input so it can read `agent`, including its
-   *  `auth` block, which each engine resolves against its own scheme table.
+  /** Validate + resolve the engine-specific parts of the `agent` block.
+   *  Receives the block already split by core (see splitAgentBlock): the keys
+   *  every engine shares are validated, `section` is this engine's own named
+   *  block and `legacy` is whatever else sat at agent level. `auth` is handed
+   *  over raw, because each engine resolves it against its own scheme table.
    *  Returns typed field errors that core folds into the 400 response. */
-  validateAgent(input: Record<string, unknown>, env: Env): AgentResult<TAgent>;
+  validateAgent(input: AgentInput, env: Env): AgentResult<TAgent>;
 
   /** Inject the engine credential(s) into the process and run engine preflight. */
   injectCredentials(manifest: Manifest<TAgent>): void;

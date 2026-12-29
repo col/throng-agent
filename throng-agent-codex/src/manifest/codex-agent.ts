@@ -1,11 +1,15 @@
-import { resolveAuth, type AgentResult, type Env, type FieldError, type ResolvedAuth } from "@throng/agent-core";
+import {
+  resolveAuth,
+  type AgentInput,
+  type AgentResult,
+  type Env,
+  type FieldError,
+  type ResolvedAuth,
+} from "@throng/agent-core";
 import { CODEX_AUTH_SCHEMES } from "../config/credentials.js";
 
 const SANDBOX_MODES = new Set(["read-only", "workspace-write", "danger-full-access"]);
 const APPROVAL_POLICIES = new Set(["never", "on-failure"]);
-
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The resolved, Codex-shaped agent payload stored on `manifest.agent`. */
 export interface ResolvedCodexAgent {
@@ -20,42 +24,40 @@ export interface ResolvedCodexAgent {
 }
 
 export function validateCodexAgent(
-  input: Record<string, unknown>,
+  input: AgentInput,
   env: Env,
 ): AgentResult<ResolvedCodexAgent> {
   const errors: FieldError[] = [];
   let auth: ResolvedAuth | null = null;
 
-  if (!("agent" in input)) {
-    errors.push({ field: "agent", reason: "is required" });
-  } else if (!isObject(input.agent)) {
-    errors.push({ field: "agent", reason: "must be an object" });
-  } else {
-    const a = input.agent;
-    if ("model" in a && typeof a.model !== "string") {
-      errors.push({ field: "agent.model", reason: "must be a string" });
-    }
-    if ("sandbox_mode" in a && !SANDBOX_MODES.has(a.sandbox_mode as string)) {
-      errors.push({
-        field: "agent.sandbox_mode",
-        reason: "must be one of read-only/workspace-write/danger-full-access",
-      });
-    }
-    if ("approval_policy" in a && !APPROVAL_POLICIES.has(a.approval_policy as string)) {
-      errors.push({
-        field: "agent.approval_policy",
-        reason: "must be one of never/on-failure",
-      });
-    }
-    const authResult = resolveAuth(a, env, CODEX_AUTH_SCHEMES);
-    if (authResult.ok) auth = authResult.auth;
-    else errors.push(...authResult.errors);
+  // One bag for now, so today's flat `agent.x` keeps behaving as it does and the
+  // error paths below stay `agent.<key>`. Codex's real shape — the section only,
+  // with no legacy mode at all — is the Codex adapter's own rework.
+  const a = input.section ?? input.legacy;
+  if ("model" in a && typeof a.model !== "string") {
+    errors.push({ field: "agent.model", reason: "must be a string" });
   }
+  if ("sandbox_mode" in a && !SANDBOX_MODES.has(a.sandbox_mode as string)) {
+    errors.push({
+      field: "agent.sandbox_mode",
+      reason: "must be one of read-only/workspace-write/danger-full-access",
+    });
+  }
+  if ("approval_policy" in a && !APPROVAL_POLICIES.has(a.approval_policy as string)) {
+    errors.push({
+      field: "agent.approval_policy",
+      reason: "must be one of never/on-failure",
+    });
+  }
+  // resolveAuth reads the `auth` key off the object it is given, and the split
+  // has already lifted it out of the block, so it is handed back in one.
+  const authResult = resolveAuth({ auth: input.auth }, env, CODEX_AUTH_SCHEMES);
+  if (authResult.ok) auth = authResult.auth;
+  else errors.push(...authResult.errors);
 
   if (errors.length > 0) return { ok: false, errors };
 
-  const a = (input.agent as Record<string, unknown>) ?? {};
-  // Non-mutating: `a` is `input.agent`, which belongs to the caller.
-  const { auth: _auth, ...keys } = a;
-  return { ok: true, agent: { keys, auth } };
+  // No `auth` to strip from `a`: the split consumed it at agent level, so the
+  // raw-keys bag already carries no second copy of the plaintext token.
+  return { ok: true, agent: { keys: a, auth } };
 }

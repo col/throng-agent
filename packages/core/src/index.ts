@@ -12,6 +12,13 @@ export {
 export { Lifecycle, type LifecycleState, type StatusView, type FailureDetail } from "./lifecycle.js";
 export { validate, validatePrepare } from "./manifest/validate.js";
 export {
+  splitAgentBlock,
+  INTERACTION_MODES,
+  type AgentInput,
+  type InteractionsConfig,
+  type InteractionMode,
+} from "./manifest/agent-block.js";
+export {
   resolveAuth,
   applyAuth,
   type AuthScheme,
