@@ -464,7 +464,7 @@ sandbox rather than of a task:
 | --- | --- | --- |
 | `codex.skipGitRepoCheck` | `true` | The check exists to stop a human running Codex in the wrong directory; here Throng chooses the directory, and a manifest with no repos gives it a plain one Codex would otherwise refuse to start in. |
 | `session.ttl` | 30 days | A context's Codex thread is the task's memory of its own run, and a Throng task can sit paused overnight. At the wrapper's one-hour default the next message would silently open a fresh thread, having forgotten everything. |
-| `timeouts.prompt` | `0` | A turn has no useful upper bound — a long build or a deep refactor can run for hours. a2a-codex 2.1.0 does not apply this timeout, but it is pinned anyway so a later version that does cannot cut a turn short on an upgrade. |
+| `timeouts.prompt` | `0` | A turn has no useful upper bound — a long build or a deep refactor can run for hours. a2a-codex 2.3.0 does not apply this timeout, but it is pinned anyway so a later version that does cannot cut a turn short on an upgrade. |
 | `agentCard`, `server` | the same on both engines | One `software-development` skill on the card (A2A v1.0 requires at least one and the wrapper declares none), and a bind on `0.0.0.0` that a container's `HOSTNAME`/`PORT` cannot perturb. |
 
 ### `credentials`, `github_token` and `user_identity`

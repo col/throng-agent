@@ -37,13 +37,15 @@ export class CodexEngineAdapter
   async createA2AServer(config: Required<AgentConfig>): Promise<ServerHandle> {
     // Core's generic boot log can't know about the codex knobs; surface them
     // here so operators keep the visibility they'd expect. Values only —
-    // `developerInstructions` and anything credential-shaped stay out.
+    // `developerInstructions` and anything credential-shaped stay out (only the
+    // instructions' length is logged).
     log.info("starting Codex A2A server", {
       sandboxMode: config.codex?.sandboxMode,
       approvalPolicy: config.codex?.approvalPolicy,
       webSearchMode: config.codex?.webSearchMode,
       modelReasoningEffort: config.codex?.configOverrides?.model_reasoning_effort,
       interactions: config.interactions?.mode,
+      developerInstructionsChars: config.codex?.developerInstructions?.length ?? 0,
     });
     const handle: CodexServerHandle = await createA2AServer(config);
     return handle;
