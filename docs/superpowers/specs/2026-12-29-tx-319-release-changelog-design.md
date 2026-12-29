@@ -5,7 +5,7 @@
 Every throng-agent release should leave two durable records: a section in a `CHANGELOG.md` in this
 repo, and a GitHub release on the tag. Today neither exists. The annotated tag message is the only
 changelog, the GitHub releases page stops at `v0.1.6` (August 2026, when they were written by hand),
-and the `.changeset/` directory accumulates release notes that are never consumed. The release skill
+and the `.changeset/` directory accumulates notes that nothing ever reads. The release skill
 should write the changelog entry as part of cutting the release, and `publish.yml` should create the
 GitHub release from it, so the process stays one command for the person releasing.
 
@@ -29,20 +29,20 @@ not how the code was written.
 ## Goals
 
 - Add `CHANGELOG.md` at the repo root with one section per tag, newest first, backfilled from the
-  annotated tag messages for `v0.4.1` onward (the `@throng/agent` era).
+  annotated tag messages for `v0.4.2` onward.
 - Have the release skill draft and commit the section for the new version, push it to `main`, and
   tag that commit.
 - Have `publish.yml` create a GitHub release for every `v*` tag, with the changelog section as the
   body, GitHub's generated PR list below it, the image reference in the header, the release tarball
   attached, and prereleases marked as such.
-- Make `.changeset/` mean "not yet released": the changelog commit deletes the changesets it folded
-  in, so the "a pending changeset is not unshipped work" gotcha goes away.
+- Remove Changesets from the repo. The release skill writes entries from merged PR titles and
+  descriptions, as throngx does, so the per-PR changeset step and the tooling behind it go.
 
 ## Non-goals
 
-- Running `changeset version` or `changeset publish`, or bumping any `package.json`. The version
+- Bumping any `package.json` as part of a release. The version
   still lives only in the tag.
-- Retroactively creating GitHub releases for the existing tags `v0.4.1`–`v0.5.0`. They are listed
+- Retroactively creating GitHub releases for the existing tags `v0.4.2`–`v0.5.0`. They are listed
   in the backfilled changelog; a release for an old tag is one `gh release create` away if wanted.
 - Any change to `throng-agent-e2b-template` or its release steps.
 - Serving the changelog anywhere other than the repo and the GitHub release.
@@ -70,23 +70,30 @@ not how the code was written.
 - Versions are tagged from `main` only; prereleases (`vX.Y.Z-beta.N`) are also cut from `main`, go
   to GHCR and npm's `beta` dist-tag, and are what the E2B beta template pins. They are shipped
   artifacts, not branch previews.
-- `.changeset/` holds 20 files. All but `claude-run-options.md` (TX-304, merged after `v0.5.0`)
-  describe code already in a tag.
-- The annotated tag messages for `v0.4.1`–`v0.5.0` are detailed and are the only record of those
+- `.changeset/` holds 19 notes and a config. Nothing reads them: `changeset version` and
+  `changeset publish` have never been run, no package `CHANGELOG.md` exists, and the only
+  references outside the directory are three unused scripts in the root `package.json`, the
+  `@changesets/cli` dev dependency, one line in `docs/development.md` and the release skill.
+- PR descriptions in this repo are detailed (TX-304, TX-307 A/B, TX-292 all open with what changed
+  for a caller), so the entry can be written from `gh pr view`, as the throngx skill does.
+- The annotated tag messages for `v0.4.2`–`v0.5.0` are detailed and are the only record of those
   releases.
 
 ## Approaches
 
-- **A. `CHANGELOG.md` written by the release skill at release time, from the pending changesets and
-  the git log; `publish.yml` extracts the section into the GitHub release. (Chosen.)** Mirrors
-  throngx. One file, one commit, no new tooling. The changesets stay as the per-PR practice and
-  become the raw material; the skill consumes them. Trade-off: the entry is written at release time
-  rather than per PR, but the changesets already carry the per-PR wording.
-- **B. Adopt Changesets properly: `changeset version` generates per-package `CHANGELOG.md` files
+- **A. `CHANGELOG.md` written by the release skill at release time, from the PRs merged since the
+  last tag; `publish.yml` extracts the section into the GitHub release. (Chosen.)** Mirrors
+  throngx exactly. One file, one commit, no tooling. Changesets are removed: they were a second,
+  never-consumed place to write the same note. Trade-off: the entry is written at release time
+  rather than per PR, but PR descriptions here already carry the per-PR wording.
+- **B. Keep Changesets as the per-PR note and have the skill fold them into `CHANGELOG.md`.**
+  Works, but every PR keeps an extra step, the notes duplicate the PR description, and the
+  `@changesets/cli` dependency stays for a feature (`changeset version`) that is never used.
+  Rejected on your question of why the repo needs it at all: it does not.
+- **C. Adopt Changesets properly: `changeset version` generates per-package `CHANGELOG.md` files
   and bumps package versions.** Rejected. The workspace packages are not published separately and
-  the version lives only in the tag; the skill's settled decisions rule this out, and the output
-  would be three changelogs for one artifact.
-- **C. GitHub releases only, with `generate_release_notes: true` and no `CHANGELOG.md`.** Cheapest,
+  the version lives only in the tag; the output would be three changelogs for one artifact.
+- **D. GitHub releases only, with `generate_release_notes: true` and no `CHANGELOG.md`.** Cheapest,
   but the notes are PR titles, there is no in-repo record, and nothing describes a release for
   someone reading the tarball or the image. Rejected on its own; the generated PR list is kept
   *below* the hand-written section, as throngx does.
@@ -136,23 +143,19 @@ Rules:
   Ticket ids (`TX-304`) are fine and are already in commit messages and tag names.
 
 **Backfill.** The initial file holds sections for `v0.5.0`, `v0.5.0-beta.1`, `v0.4.3-beta.2`,
-`v0.4.3-beta.1`, `v0.4.2` and `v0.4.1`, written from their annotated tag messages
-(`git tag -n99`) and the dates from `git log -1 --format=%cs <tag>`. Earlier tags (`v0.1.x`)
-predate the `@throng/agent` package and the current image; they are not backfilled, and the intro
-does not promise them. *(My call.)*
+`v0.4.3-beta.1` and `v0.4.2`, written from their annotated tag messages (`git tag -n99`) and the
+dates from `git log -1 --format=%cs <tag>`. Earlier tags are not backfilled, and the intro does not
+promise them. (Decided: from `v0.4.2`.)
 
-### 2. `.changeset/` becomes the unreleased queue
+### 2. Remove Changesets
 
-The changelog commit deletes every changeset it folded into the new section. So after a release,
-`.changeset/` holds only changes merged since that tag, and the skill no longer needs the
-`git tag --contains` dance to tell shipped from unshipped.
+Delete `.changeset/` (the 19 notes and `config.json`), remove the `changeset`,
+`version-packages` and `release` scripts from the root `package.json`, and remove `@changesets/cli`
+from `devDependencies` (with `npm uninstall`, so `package-lock.json` follows). `npm ci`,
+`npm run build`, `npm run typecheck` and `npm test` must still pass.
 
-The backfill commit on this PR does the first sweep: every changeset whose adding commit is
-contained in an existing tag is deleted; the one that is not (`claude-run-options.md`) stays for
-the next release to fold in. `config.json` and `README.md` in `.changeset/` stay, and
-`npm run changeset` stays the way to record a note on a PR.
-
-`changeset version` is still never run. *(My call; this changes a settled decision in the skill.)*
+The one note not yet in any tag (`claude-run-options.md`, TX-304) is not lost: PR #27 says the same
+thing, and the next release writes its entry from that PR.
 
 ### 3. `publish.yml`: a `release` job
 
@@ -191,18 +194,17 @@ Steps 1–3 of the skill change; 3a–6 are untouched except the report.
 
 - **Pre-flight (step 1)** stays as is. It is run before the changelog commit, so the green-CI check
   is on the code commit.
-- **New step 2: write the changelog entry.** Gather the material:
+- **New step 2: write the changelog entry.** Gather the material the way throngx does:
   ```bash
   prev=$(git tag --sort=-v:refname | head -1)
-  git log --oneline "$prev"..HEAD
-  ls .changeset/*.md            # the pending changesets: these are the notes
+  git log "$prev"..HEAD --first-parent --format='%h %s'
+  gh pr view <n> --json title,body      # for each "Merge pull request #n" in that log
   ```
-  Write the section under the intro of `CHANGELOG.md` in the format above, with today's date.
-  Delete the changesets it covers (`git rm .changeset/<file>.md`, all of them, unless one describes
-  something that is deliberately not in this release, which should not happen on `main`).
-  Commit on `main` and push:
+  Commits that landed on `main` without a PR (TX-304 was pushed directly) are described from
+  their commit messages. Write the section under the intro of `CHANGELOG.md` in the format above,
+  with today's date. Commit on `main` and push:
   ```bash
-  git add CHANGELOG.md .changeset
+  git add CHANGELOG.md
   git commit -m "docs: changelog for vX.Y.Z"
   git push origin main
   ```
@@ -218,9 +220,11 @@ Steps 1–3 of the skill change; 3a–6 are untouched except the report.
   the tag and one asset, `throng-agent.tgz`. The `release` job is not the gate for a template pin
   either; the image is.
 - **Report (step 7, was 6)** includes the changelog entry text and the release URL.
-- **Settled decisions** updated: changesets are consumed by the changelog commit (not by
-  `changeset version`); the "pending changeset is not unshipped work" paragraph is replaced by
-  "`.changeset/` holds exactly what is unreleased".
+- **Settled decisions** updated: the Changesets sentences and the "pending changeset is not
+  unshipped work" paragraph go; in their place, "`CHANGELOG.md` is the changelog, written at release
+  time from the merged PRs; nothing else records a version."
+- **Red flags**: the `changeset version` / `changeset publish` / `npm run release` line goes with
+  the scripts.
 - **First release section**: step 2 ("download the `dist-release` artifact") gains the note that
   the same tarball is attached to the GitHub release. Otherwise historical and unchanged.
 - **Gotchas** gains: an entry with the wrong version or heading format yields an empty release
@@ -230,8 +234,8 @@ Steps 1–3 of the skill change; 3a–6 are untouched except the report.
 
 ### 5. Documentation
 
-- `docs/development.md`: the "Workspace commands" note on `npm run changeset` says the changeset is
-  folded into `CHANGELOG.md` at the next release.
+- `docs/development.md`: drop Changesets from the tooling sentence and the `npm run changeset` line;
+  add a line saying releases are described in `CHANGELOG.md`, written by the release skill.
 - `README.md`: a one-line pointer to the changelog, as an absolute GitHub URL (the README is the
   npm page, and `check-docs.mjs` rejects relative links).
 
@@ -246,8 +250,9 @@ Steps 1–3 of the skill change; 3a–6 are untouched except the report.
 
 1. Prereleases get changelog entries and (prerelease-flagged) GitHub releases. throngx skips both
    for `-rc` tags, but throngx rc tags are branch previews; throng-agent betas are shipped versions.
-2. The changelog commit deletes the changesets it folds in, making `.changeset/` the unreleased
-   queue. Previously "leave `.changeset/` alone" was a settled decision.
-3. Backfill covers `v0.4.1` onward only, and no GitHub releases are created for old tags.
-4. The GitHub release is created with `gh release create` rather than `softprops/action-gh-release`.
-5. The annotated tag message shrinks to one line.
+2. No GitHub releases are created for old tags. (Backfill from `v0.4.2` is decided.)
+3. The GitHub release is created with `gh release create` rather than `softprops/action-gh-release`.
+4. The annotated tag message shrinks to one line.
+
+Decided in review: Changesets are removed from the repo entirely (section 2), and the backfill
+starts at `v0.4.2`.
