@@ -35,6 +35,7 @@ jobs:
       - run: npm test
       # scripts/ is not a workspace, so turbo's `npm test` does not run its tests.
       - run: node --test scripts/check-engine-binaries.test.mjs
+      - run: node --test scripts/changelog-section.test.mjs
 
   # What ships: the release tarball, installed the three ways it is used — a plain
   # global install, the README's recipe on a non-Node base, and the prebuilt image
