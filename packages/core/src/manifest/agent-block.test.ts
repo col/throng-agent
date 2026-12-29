@@ -127,6 +127,47 @@ describe("splitAgentBlock", () => {
     });
   });
 
+  // resolveInteractionPolicy counts the three answer keys and throws unless
+  // exactly one is set, whatever the mode — a structural rule, not a judgement
+  // about what the answer means, so core mirrors it.
+  it.each([
+    [{}],
+    [{ nonsense: 1 }],
+    [{ kind: "allow_once", optionId: "x" }],
+    [{ kind: "allow_once", decline: true }],
+    [{ optionId: "x", decline: false }],
+    [{ kind: "allow_once", optionId: "x", decline: true }],
+  ])("rejects an answer that does not set exactly one of kind/optionId/decline: %j", (answer) => {
+    const r = splitAgentBlock(
+      { platform: "codex", interactions: { autoAnswer: [{ match: {}, answer }] } },
+      "codex",
+      platforms,
+    );
+    expect(r).toEqual({
+      ok: false,
+      errors: [
+        {
+          field: "agent.interactions.autoAnswer[0].answer",
+          reason: "must set exactly one of kind, optionId, decline",
+        },
+      ],
+    });
+  });
+
+  it.each([
+    [{ kind: "allow_once" }],
+    [{ optionId: "allow" }],
+    [{ decline: true }],
+    // The wrapper counts keys whose value is not undefined, so an explicit
+    // undefined is the same as an absent key. Mirrored, so core never refuses
+    // a rule the wrapper would have run.
+    [{ kind: "allow_once", optionId: undefined }],
+  ])("accepts an answer that sets exactly one of them: %j", (answer) => {
+    const interactions = { autoAnswer: [{ match: {}, answer }] };
+    const r = splitAgentBlock({ platform: "codex", interactions }, "codex", platforms);
+    expect(r).toEqual({ ok: true, input: expect.objectContaining({ interactions }) });
+  });
+
   it("accepts an empty match object, which matches everything", () => {
     const interactions = { autoAnswer: [{ match: {}, answer: { optionId: "allow" } }] };
     const r = splitAgentBlock({ platform: "codex", interactions }, "codex", platforms);
