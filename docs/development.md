@@ -66,6 +66,25 @@ Every dependency comes from the public npm registry, so no token is needed:
 npm ci
 ```
 
+### Testing the image
+
+CI's "Image test" step (`.github/workflows/ci.yml`) builds the Dockerfile and checks the result
+four ways: `throng-agent --version` prints the stamped version, `npm ls` finds the installed tree
+complete, `scripts/check-installed-tree.mjs` compares every installed package with its shrinkwrap
+entry, and `scripts/check-engine-binaries.mjs` finds and runs both engines' native binaries. The
+tree check skips absent optional packages, because those are other platforms' binaries, so an image
+missing this platform's Codex or Claude Code binary would pass it and only fail at the first turn.
+The binary check resolves each binary the way its SDK does and runs `--version`, as `--user 1000`
+like E2B. A negative check then deletes `@openai/codex-linux-x64` inside a throwaway container and
+asserts the script fails, so the check cannot silently stop checking. The script's own tests run in
+the `build-test` job: `node --test scripts/check-engine-binaries.test.mjs` (`scripts/` is not a
+workspace, so `npm test` does not run them). To try it locally after building the image:
+
+```bash
+docker run --rm --user 1000 -v "$PWD/scripts/check-engine-binaries.mjs:/tmp/c.mjs:ro" img \
+  sh -c 'node /tmp/c.mjs "$(npm root -g)/@throng/agent"'
+```
+
 ## Running standalone
 
 ```bash
