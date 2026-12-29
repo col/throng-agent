@@ -11,7 +11,23 @@ const fixture = (name: string): Record<string, any> =>
   JSON.parse(readFileSync(new URL(`../../fixtures/${name}`, import.meta.url), "utf8"));
 
 const WORKDIR = "/home/user/workspace/app";
+// The sibling directory core downloads attachments into; `build` below passes
+// it exactly when the fixture carries attachments, as task-run does.
 const ATTACHMENTS = "/home/user/workspace/attachments";
+
+/** Every top-level key the control plane sends. A fixture missing one of these
+ *  is a fixture the other repo could copy and quietly under-build from. */
+const MANIFEST_KEYS = [
+  "repos",
+  "setup_commands",
+  "credentials",
+  "user_identity",
+  "attachments",
+  "mcp_servers",
+  "env",
+  "secrets",
+  "agent",
+];
 // What the fixtures' single plugin entry resolves to: id from marketplace_id,
 // repo from marketplace, ref from ref.
 const MARKETPLACES = {
@@ -22,10 +38,40 @@ const MARKETPLACES = {
 
 // validate() + the adapter's own buildAgentConfig, the pair boot runs. The
 // config comes back loosely typed: each engine's AgentConfig is its own type.
-function build(input: unknown): Record<string, any> {
+// The validated manifest comes back too: half of what a fixture pins (the
+// credential, the commit identity, the setup commands, the attachments) is
+// consumed by core's boot rather than by the engine config, so it is only
+// observable there.
+function build(input: unknown): { manifest: Record<string, any>; cfg: Record<string, any> } {
   const r = validate(input, createRegistry());
   if (!r.ok) throw new Error(`fixture did not validate: ${JSON.stringify(r.errors)}`);
-  return r.adapter.buildAgentConfig(r.manifest, WORKDIR, [ATTACHMENTS]) as Record<string, any>;
+  // Derived from the fixture, exactly as task-run.ts derives it from a real
+  // manifest: no attachments, no attachments directory. Hard-coding it here
+  // instead would let a fixture lose its `attachments` array with every
+  // additionalDirectories assertion below still passing.
+  const extraDirs = (r.manifest.attachments ?? []).length > 0 ? [ATTACHMENTS] : [];
+  return {
+    manifest: r.manifest as unknown as Record<string, any>,
+    cfg: r.adapter.buildAgentConfig(r.manifest, WORKDIR, extraDirs) as Record<string, any>,
+  };
+}
+
+/**
+ * The half of the contract that is the same in all three fixtures and is not
+ * part of the `agent` block: the clone credential, the commit identity, the
+ * setup commands, the attachment and the MCP bearer token. Each is a key the
+ * control plane must keep sending — without `credentials` there is no token,
+ * no clone and no push; without the `Authorization` header the throng MCP
+ * server answers 401 — so each gets an assertion that fails if it is dropped.
+ */
+function expectSharedContract(manifest: Record<string, any>, cfg: Record<string, any>): void {
+  expect(manifest.repos[0]).toMatchObject({ url: "https://github.com/acme/app", primary: true });
+  expect(manifest.credentials?.url).toBe("https://throng.example/api/credentials");
+  expect(manifest.user_identity.email).toBe("agent@throng.dev");
+  expect(manifest.setup_commands).toEqual(["npm ci"]);
+  expect(manifest.attachments[0].filename).toBe("brief.pdf");
+  expect(cfg.mcp.throng.url).toMatch(/\/mcp$/);
+  expect(cfg.mcp.throng.headers.Authorization).toMatch(/^Bearer /);
 }
 
 function errorFields(input: unknown): string[] {
@@ -41,7 +87,8 @@ afterEach(() => {
 describe("manifest contract fixtures", () => {
   it("v2 claude: validates and yields allow-all, project settingSources, plugins and the prompt", () => {
     const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
-    const cfg = build(fixture("manifest-v2-claude.json"));
+    const { cfg, manifest } = build(fixture("manifest-v2-claude.json"));
+    expectSharedContract(manifest, cfg);
 
     // interactions passes through verbatim; the wrapper's applyAllowAll acts on
     // it at server start, so permissionMode is not set by the build.
@@ -57,14 +104,14 @@ describe("manifest contract fixtures", () => {
     // only this map observes them): dropping either from the manifest changes it.
     expect(cfg.claude.marketplaces).toEqual(MARKETPLACES);
     expect(cfg.claude.additionalDirectories).toEqual([ATTACHMENTS]);
-    expect(cfg.mcp.throng.url).toMatch(/\/mcp$/);
 
     // The v2 shape is not deprecated: nothing to warn about.
     expect(warn).not.toHaveBeenCalled();
   });
 
   it("v2 codex: validates and yields allow-all, the prompt, effort, live web search, the attachments dir and the fixed settings", () => {
-    const cfg = build(fixture("manifest-v2-codex.json"));
+    const { cfg, manifest } = build(fixture("manifest-v2-codex.json"));
+    expectSharedContract(manifest, cfg);
 
     expect(cfg.interactions).toEqual({ mode: "allow-all" });
     // Every value below differs from a2a-codex's default (model "auto",
@@ -79,12 +126,12 @@ describe("manifest contract fixtures", () => {
     expect(cfg.codex.workingDirectory).toBe(WORKDIR);
     expect(cfg.session.ttl).toBe(2_592_000_000);
     expect(cfg.timeouts.prompt).toBe(0);
-    expect(cfg.mcp.throng.url).toMatch(/\/mcp$/);
   });
 
   it("v1 claude (today's throngx shape): still validates and yields interactions allow-all with permissionMode bypassPermissions", () => {
     const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
-    const cfg = build(fixture("manifest-v1-claude.json"));
+    const { cfg, manifest } = build(fixture("manifest-v1-claude.json"));
+    expectSharedContract(manifest, cfg);
 
     expect(cfg.interactions).toEqual({ mode: "allow-all" });
     expect(cfg.claude.permissionMode).toBe("bypassPermissions");
@@ -120,6 +167,17 @@ describe("manifest contract fixtures", () => {
     // Codex has no legacy mode, so nothing is deprecated, only refused.
     expect(warn).not.toHaveBeenCalled();
   });
+
+  // The value assertions above observe every top-level key whose value means
+  // something on this side; `env` and `secrets` are legitimately empty in a
+  // typical task, and validate() defaults a missing one to {}, so only their
+  // presence can be pinned. This pins it, for every key at once.
+  it.each(["manifest-v2-claude.json", "manifest-v2-codex.json", "manifest-v1-claude.json"])(
+    "%s carries exactly the top-level keys the control plane sends",
+    (name) => {
+      expect(Object.keys(fixture(name)).sort()).toEqual([...MANIFEST_KEYS].sort());
+    },
+  );
 
   it("a claude section sent to codex is rejected on agent.claude", () => {
     const input = fixture("manifest-v2-codex.json");
