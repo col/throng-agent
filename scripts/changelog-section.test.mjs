@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -61,5 +61,12 @@ test("prints nothing for a tag with no section", () => {
 test("the real CHANGELOG.md has a section for every backfilled tag", () => {
   for (const tag of ["v0.5.0", "v0.5.0-beta.1", "v0.4.3-beta.2", "v0.4.3-beta.1", "v0.4.2"]) {
     assert.notEqual(section(tag, join(REPO, "CHANGELOG.md")).trim(), "", `no section for ${tag}`);
+  }
+});
+
+test('every heading in the real CHANGELOG.md is "## vX.Y.Z (YYYY-MM-DD)"', () => {
+  const lines = readFileSync(join(REPO, "CHANGELOG.md"), "utf8").split("\n");
+  for (const line of lines.filter((l) => l.startsWith("## "))) {
+    assert.match(line, /^## v\S+ \(\d{4}-\d{2}-\d{2}\)$/);
   }
 });

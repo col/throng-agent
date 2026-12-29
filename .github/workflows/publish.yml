@@ -160,6 +160,11 @@ jobs:
   # GHCR. Does not need `npm`: that job is optional (gated on a variable) and can
   # fail for reasons unrelated to the release, and must not block the record.
   #
+  # The start tag for the generated notes is explicit: left to GitHub, a
+  # prerelease compares against the last published *release*, which can be months
+  # back. A prerelease starts at the nearest earlier tag; a stable release at the
+  # previous stable tag, so its PR list covers the betas it contains.
+  #
   # A tag with no changelog section still gets a release (header and generated
   # notes only). Re-running for a tag whose release exists skips, not fails.
   release:
@@ -169,6 +174,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
       - uses: actions/download-artifact@v4
         with:
           name: dist-release
@@ -180,12 +186,22 @@ jobs:
         run: |
           if gh release view "$TAG" --json url --jq .url 2>/dev/null; then
             echo "Release $TAG already exists; nothing to do."
+            {
+              echo "### Released $TAG"
+              gh release view "$TAG" --json url --jq .url
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           scripts/release-body.sh "$TAG" > body.md
           PRERELEASE=()
           case "$TAG" in *-*) PRERELEASE=(--prerelease) ;; esac
+          START_ARGS=()
+          case "$TAG" in
+            *-*) START=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null) || START= ;;
+            *) START=$(git describe --tags --abbrev=0 --exclude='*-*' "$TAG^" 2>/dev/null) || START= ;;
+          esac
+          if [ -n "$START" ]; then START_ARGS=(--notes-start-tag "$START"); fi
           gh release create "$TAG" --title "$TAG" --notes-file body.md --generate-notes \
-            "${PRERELEASE[@]}" dist-release/throng-agent.tgz
+            "${START_ARGS[@]}" "${PRERELEASE[@]}" dist-release/throng-agent.tgz
           echo "### Released $TAG" >> "$GITHUB_STEP_SUMMARY"
           gh release view "$TAG" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

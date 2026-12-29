@@ -47,10 +47,13 @@ Any failure: stop and report. Do not release from a branch, from modified tracke
 
 Pre-flight ran first on purpose: the green-CI check is on the code commit, and this step adds one commit on top of it.
 
-Gather what changed since the last tag of any kind (beta or stable):
+Gather what changed. Where you start depends on what you are releasing; run only the one `prev=` line that applies:
 
 ```bash
-prev=$(git describe --tags --abbrev=0)   # nearest tag behind HEAD; not --sort=-v:refname, which ranks v0.5.0-beta.1 above v0.5.0
+# Prerelease (vX.Y.Z-beta.N): since the nearest tag of any kind
+prev=$(git describe --tags --abbrev=0)   # not --sort=-v:refname, which ranks v0.5.0-beta.1 above v0.5.0
+# Stable (vX.Y.Z): since the previous stable tag, so the betas' changes are included
+prev=$(git describe --tags --abbrev=0 --exclude='*-*')
 git log "$prev"..HEAD --first-parent --format='%h %s'
 gh pr view <n> --json title,body      # for each "Merge pull request #n" in that log
 ```
@@ -64,7 +67,7 @@ Write a new section in `CHANGELOG.md`, directly under the intro paragraph and ab
 | Heading | Exactly `## vX.Y.Z (YYYY-MM-DD)`, today's date. The version must equal the tag, `v` included. The `release` job matches `## vX.Y.Z ` literally, space included: any other shape gives a release with no changelog text. |
 | Summary | The first paragraph: **one short paragraph on a single line**. It becomes the tag's subject in step 3, so keep it short. A stable release that follows betas says which it contains ("Contains everything in v0.5.0-beta.1 plus TX-304"). |
 | Bullets | One per change a caller can notice, each starting with a bold lead-in, in this order: **Breaking**, **Manifest**, **Claude**, **Codex**, **Image**, **npm** (e.g. `- **Codex:** …`). Breaking changes always come first, as `- **Breaking:** …`. Leave out internal-only changes (CI, refactors, dev docs, test renames) unless they change what the release contains: an image base change is in. |
-| Prereleases | Get entries too: they are shipped artifacts. A `-beta.N` section covers the changes since the previous tag of any kind. |
+| Prereleases | Get entries too: they are shipped artifacts. A `-beta.N` section covers the changes since the previous tag of any kind. A stable section covers everything since the previous stable tag: it repeats, in short form, the changes from the betas it contains so the GitHub release body stands alone, while its summary still names those betas. |
 | Nothing to say | A release cut only to prove the pipeline gets the summary and no bullets, saying so (see `v0.4.3-beta.1`). |
 | Public repo | No E2B template ids, build ids, team namespaces or sandbox hosts, and no customer names. Ticket ids (`TX-304`) are fine. |
 
