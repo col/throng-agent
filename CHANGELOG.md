@@ -54,9 +54,9 @@ Prerelease with no agent code changes, cut to prove the staged npm release path 
 
 ## v0.4.2 (2026-12-12)
 
-Node 24 image, verified GitHub CLI download, dependency security fixes. No API or behaviour change.
+Node 24 image, verified GitHub CLI download, dependency security fixes. No API change; the npm package now needs Node 22 or newer.
 
+- **Breaking:** `engines.node` rises from `>=20` to `>=22`: the npm package no longer installs cleanly on Node 20. CI and the README's Ubuntu recipe now test on Node 24.
 - **Image:** the base moves from `node:20-slim` (Node 20, end-of-life) to `node:24-trixie-slim` (Node 24.24.0, Debian 13), so sandboxes built from this image run Node 24.
 - **Image:** the GitHub CLI is bumped to 2.107.0, and its tarball is now verified against the release's sha256 checksums before install.
 - **npm:** advisories fixed by moving to `@modelcontextprotocol/sdk` 1.32.2 and `express` 4.22.2. Moderate advisories in `uuid` and `qs` remain, with no fix in range.
-- **npm:** `engines.node` rises from `>=20` to `>=22`; CI and the README's Ubuntu recipe now test on Node 24.
