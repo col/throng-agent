@@ -154,8 +154,7 @@ Delete `.changeset/` (the 19 notes and `config.json`), remove the `changeset`,
 from `devDependencies` (with `npm uninstall`, so `package-lock.json` follows). `npm ci`,
 `npm run build`, `npm run typecheck` and `npm test` must still pass.
 
-The one note not yet in any tag (`claude-run-options.md`, TX-304) is not lost: PR #27 says the same
-thing, and the next release writes its entry from that PR.
+Every note describes code already in a tag (the newest, claude-run-options.md, is in v0.5.0), so nothing unreleased is lost.
 
 ### 3. `publish.yml`: a `release` job
 
