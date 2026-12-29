@@ -73,10 +73,15 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
-  # Publishes with npm trusted publishing (OIDC, hence id-token: write and no
-  # token secret), which needs npm >= 11.5. Gated on a repository variable: until
-  # the trusted publisher is configured on npmjs.com, a tag still builds the image
-  # and the tarball artifact and this job is skipped rather than failing on auth.
+  # Stages the release on npm with trusted publishing (OIDC, hence id-token:
+  # write and no token secret). `npm stage publish` uploads the tarball to npm's
+  # staging area instead of publishing it; a human then approves it with 2FA
+  # (see the release skill), which is what keeps the trusted publisher's
+  # "allow npm publish" off. Needs npm >= 11.15 for `stage`.
+  #
+  # Gated on a repository variable: until the trusted publisher is configured on
+  # npmjs.com, a tag still builds the image and the tarball artifact and this job
+  # is skipped rather than failing on auth.
   npm:
     needs: pack
     if: vars.NPM_TRUSTED_PUBLISHING == 'true'
@@ -89,7 +94,7 @@ jobs:
       # trusted publishing needs no token. The default registry is npmjs.
       - uses: actions/setup-node@v5
         with: { node-version: "24" }
-      - run: npm install -g npm@11
+      - run: npm install -g npm@^11.15
 
       - uses: actions/download-artifact@v4
         with:
@@ -98,12 +103,21 @@ jobs:
 
       # Re-running a release (or re-pushing its tag) must not fail on a version
       # npm already has: versions are immutable there, so it is already done.
+      # This cannot also skip a version that is merely *staged* and not yet
+      # approved: `npm stage list` has no OIDC path (only `publish`, and so
+      # `stage publish`, and `dist-tag` do), so the job has no credentials to read
+      # the staging area with. Re-running before approving stages the version a
+      # second time; reject the spare, as the release skill describes.
+      #
       # The dist-tag follows semver: a prerelease (1.2.3-beta.1) goes to `beta`, so
-      # `npm install -g @throng/agent` only ever gets a stable release. The tarball
+      # `npm install -g @throng/agent` only ever gets a stable release. It is
+      # recorded on the staged item and applied when that is approved. The tarball
       # path is ./-prefixed because npm reads a bare dir/file.tgz as GitHub
-      # shorthand.
-      - name: Publish
+      # shorthand. No --provenance: under trusted publishing npm infers it from the
+      # OIDC claims and attaches it anyway.
+      - name: Stage
         run: |
+          set -o pipefail
           V="${GITHUB_REF_NAME#v}"
           if [ "$(npm view "@throng/agent@$V" version 2>/dev/null)" = "$V" ]; then
             echo "@throng/agent@$V is already published; nothing to do."
@@ -113,4 +127,26 @@ jobs:
             *-*) TAG=beta ;;
             *) TAG=latest ;;
           esac
-          npm publish ./dist-release/throng-agent.tgz --access public --provenance --tag "$TAG"
+          npm stage publish ./dist-release/throng-agent.tgz --access public --tag "$TAG" | tee stage.log
+          # "+ @throng/agent@1.2.3 (staged with id <uuid>)" -> <uuid>, for the
+          # approve command in the job summary. Only a convenience: `npm stage list
+          # @throng/agent` shows the same id, so a miss here is not fatal.
+          ID="$(sed -n 's/.*staged with id \([0-9a-f-]\{36\}\).*/\1/p' stage.log)"
+          {
+            echo "### Staged \`@throng/agent@$V\` (dist-tag \`$TAG\`)"
+            echo
+            if [ -n "$ID" ]; then
+              echo 'Not published yet. Approve it (needs your npm login and 2FA):'
+              echo
+              echo '```'
+              echo "npm stage approve $ID"
+              echo '```'
+            else
+              echo 'Not published yet. Find the stage id and approve it:'
+              echo
+              echo '```'
+              echo 'npm stage list @throng/agent'
+              echo 'npm stage approve <stage-id>'
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

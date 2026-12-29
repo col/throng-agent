@@ -5,18 +5,18 @@ description: Use when the user asks to "release", "cut a release", "ship", "publ
 
 # Release
 
-Releasing throng-agent means **two repositories and two tags**. Doing only the first ships nothing E2B users run: the image sits in GHCR unused until an E2B template pins it. (The npm package, `@throng/agent`, by contrast reaches `npm install -g @throng/agent` users as soon as it is published.)
+Releasing throng-agent means **two repositories and two tags**. Doing only the first ships nothing E2B users run: the image sits in GHCR unused until an E2B template pins it. (The npm package, `@throng/agent`, by contrast reaches `npm install -g @throng/agent` users the moment you approve it — step 3a — with no template pin involved.)
 
 | Repo | What a tag does |
 | --- | --- |
-| `throng_agent` (here) | `publish.yml` (display name "Publish image") fires on `v*`. Job `pack` builds the release tarball `dist-release/throng-agent.tgz` once, stamped with the tag's version, and uploads it as the `dist-release` artifact. Then, from that one tarball: job `image` builds `throng-agent/Dockerfile` and pushes `ghcr.io/col/throng-agent:X.Y.Z`, and job `npm` publishes `@throng/agent@X.Y.Z` to npm (dist-tag `beta` if the version has a `-`, else `latest`, with provenance). The npm job runs only when the repo variable `NPM_TRUSTED_PUBLISHING` is `true`, and succeeds without publishing if that version is already on npm. |
+| `throng_agent` (here) | `publish.yml` (display name "Publish image") fires on `v*`. Job `pack` builds the release tarball `dist-release/throng-agent.tgz` once, stamped with the tag's version, and uploads it as the `dist-release` artifact. Then, from that one tarball: job `image` builds `throng-agent/Dockerfile` and pushes `ghcr.io/col/throng-agent:X.Y.Z`, and job `npm` **stages** `@throng/agent@X.Y.Z` on npm (dist-tag `beta` if the version has a `-`, else `latest`, with provenance). Staging does not publish: you approve it by hand with 2FA (step 3a), and only then can anyone install it. The npm job runs only when the repo variable `NPM_TRUSTED_PUBLISHING` is `true`, and succeeds without staging if that version is already on npm. |
 | `throng_e2b_templates` (sibling) | `build-templates.yml` fires on **any** tag → rebuilds all four project × channel templates from the pins committed in `throng-agent/template.ts` |
 
 **The version lives only in the git tag.** No file in this repo records it — `pack:release` stamps it into the generated package manifest. Do not bump any `package.json`.
 
 ## Settled decisions — do not re-investigate
 
-- **A `v*` tag publishes both the image and the npm package, at the same version, from one tarball.** The image and `@throng/agent` on npm ship byte-identical files. There is nothing to publish by hand (except the one-off first release, below). The workspace packages (`@throng/agent-core`, the adapters) are bundled into that tarball and are not published separately: `changeset version`/`changeset publish` have never been run here (no CHANGELOGs, no changeset ever consumed). Changesets accumulate as release notes only. Leave `.changeset/` alone and leave every `package.json` version alone.
+- **A `v*` tag ships the image and stages the npm package, at the same version, from one tarball.** The image and `@throng/agent` on npm ship byte-identical files. The image goes straight to GHCR; the npm half stops at npm's staging area and waits for you to approve it (step 3a). That human approval is deliberate — it is what lets the trusted publisher keep "allow npm publish" **off**, so a `v*` tag alone cannot put code on `npm install`. Do not re-enable that toggle to skip the step. Nothing else is published by hand (except the one-off first release, below). The workspace packages (`@throng/agent-core`, the adapters) are bundled into that tarball and are not published separately: `changeset version`/`changeset publish` have never been run here (no CHANGELOGs, no changeset ever consumed). Changesets accumulate as release notes only. Leave `.changeset/` alone and leave every `package.json` version alone.
 - **A pending changeset is not unshipped work.** Files in `.changeset/` are never consumed, so most of them describe code that already shipped in whatever tag followed them. Before calling anything a "backlog", check which tag contains each changeset's commit (`git log --oneline --diff-filter=A -1 -- .changeset/<file>`, then `git tag --contains <sha>`). Usually only the newest one is actually unreleased.
 - **Always confirm the channel before editing pins.** Never infer it. Stable reaches every user immediately.
 - The image tag is a **monotonic build counter**, not library semver — features have shipped as patches throughout `0.1.x`. Default to the next patch; confirm if the user implies otherwise.
@@ -59,7 +59,7 @@ git push origin vX.Y.Z
 
 **Blocking.** A template build pins `fromImage(ghcr.io/col/throng-agent:X.Y.Z)` and fails deep inside E2B if the tag is not there yet.
 
-The workflow's display name is still "Publish image", though it now also publishes to npm; the `--workflow` filter below uses that name. (npm's trusted publisher is bound to the file name `publish.yml`, not the display name.)
+The workflow's display name is still "Publish image", though it now also stages the npm package; the `--workflow` filter below uses that name. (npm's trusted publisher is bound to the file name `publish.yml`, not the display name.)
 
 ```bash
 gh run watch $(gh run list --workflow="Publish image" --limit 1 --json databaseId --jq '.[0].databaseId')
@@ -68,12 +68,38 @@ gh api /users/col/packages/container/throng-agent/versions --jq '.[0].metadata.c
 
 Expect `["X.Y.Z","latest","<major>.<minor>"]` for a stable version, and just `["X.Y.Z"]` for a prerelease (`X.Y.Z-beta.N`). Note that **`latest` and `<major>.<minor>` move on every stable-version release**, including one going only to the E2B beta channel — `docker/metadata-action`'s default `latest=auto` does this. E2B is unaffected (both channels pin exact versions), but the standalone `docker run …:latest` recipes in `docs/development.md` now pull the new image.
 
-Then verify the npm package (skip while the `NPM_TRUSTED_PUBLISHING` repo variable is unset — the `npm` job is skipped then, and nothing is published):
+At this point the npm package is **staged, not published** — `npm view @throng/agent@X.Y.Z version` prints nothing and that is correct. Go to step 3a.
+
+(Skip 3a entirely while the `NPM_TRUSTED_PUBLISHING` repo variable is unset: the `npm` job is skipped then, and nothing is staged.)
+
+### 3a. Approve the staged package, and verify it
+
+**The user runs this** — `npm stage approve` needs their npm login and 2FA, which is the whole point of staging. You cannot do it for them.
+
+The `npm` job's summary prints the command with the stage id filled in. Otherwise find it:
 
 ```bash
+npm stage list @throng/agent     # id, version, tag, date staged, staged by, shasum
+npm stage view <stage-id>        # full detail on one entry
+```
+
+Check the `version`, the `tag` (`latest` for a stable version, `beta` for a prerelease) and that it was staged by the GitHub Actions trusted publisher, then:
+
+```bash
+npm stage approve <stage-id>
+```
+
+To throw one away instead — a bad build, or the duplicate left by re-running the workflow — `npm stage reject <stage-id>` (also 2FA, also the user's to run). npm warns that this "will permanently delete this staged publish record and tarball from the registry". It deletes the *staged* record, not a published version, so the version number should still be free afterwards — but that has not been tested here, so prefer rolling forward to a new version over relying on it.
+
+Approval hands the tarball to npm's publish pipeline, which is **asynchronous**: `npm publish`-style output appears at once but the registry can take several minutes to serve the version (measured at ~9 minutes for `0.4.2`). A 404 right after approving is normal, not a failure. Poll until it lands:
+
+```bash
+until curl -sf -o /dev/null https://registry.npmjs.org/@throng%2Fagent/X.Y.Z; do sleep 20; done
 npm view @throng/agent@X.Y.Z version   # prints X.Y.Z
 npm view @throng/agent dist-tags      # latest: X.Y.Z for a stable version; beta: X.Y.Z-… for a prerelease
 ```
+
+`npm view` reads through a cache and can lag the registry, so trust the `curl` first.
 
 ### 4. Move the pin(s) (templates repo)
 
@@ -135,8 +161,8 @@ The unscoped name `throng-agent` matters even though nothing uses it any more: i
    ```bash
    npm publish /tmp/dist-release/throng-agent.tgz --access public
    ```
-4. **Configure the trusted publisher** on npmjs.com, under `@throng/agent`'s settings: GitHub Actions, repository `col/throng-agent`, workflow `publish.yml`, no environment.
-5. **Set the repo variable** `NPM_TRUSTED_PUBLISHING=true` (`gh variable set NPM_TRUSTED_PUBLISHING --body true --repo col/throng-agent`). Every later tag publishes to npm automatically.
+4. **Configure the trusted publisher** on npmjs.com, under `@throng/agent`'s settings: GitHub Actions, repository `col/throng-agent`, workflow `publish.yml`, no environment. Leave **"allow npm publish" off** — the workflow stages rather than publishes, so it does not need it, and npm discourages it because it lets anyone who can push a `v*` tag reach users with no human in the loop.
+5. **Set the repo variable** `NPM_TRUSTED_PUBLISHING=true` (`gh variable set NPM_TRUSTED_PUBLISHING --body true --repo col/throng-agent`). Every later tag stages to npm automatically, for you to approve in step 3a.
 6. **Check that npm honours the shipped shrinkwrap.** npm only applies a package's `npm-shrinkwrap.json` on registry installs, so this can only be proven after the first publish:
    ```bash
    P="$(mktemp -d)"
@@ -154,8 +180,10 @@ Image `0.4.1` (like `0.4.0`) is built through `throng-agent setup` and has not b
 | `smoke.ts` with no argument | Defaults to the **beta** template. After promoting stable, `npx tsx throng-agent/smoke.ts throng-agent` — omitting the name silently smokes beta and proves nothing. |
 | `E2B_API_KEY` | The *only* thing selecting Dev vs Prod, silently. Run `npm run e2b:whoami` before trusting any local sandbox. |
 | Hand-building a template | Don't build into a name CI owns. A stale template boots fine and runs months-old code. |
-| Re-tagging a bad release | Don't. Roll forward with a new version — a moved tag makes the image and its source commit disagree permanently, and npm versions are immutable anyway (the `npm` job skips a version npm already has, so a re-run publishes nothing). |
-| `latest` is not an E2B channel | A stable-version tag moves the image's `latest` and `<major>.<minor>` **and npm's `latest`**, even when the release is going only to the E2B beta channel. `npm install -g @throng/agent` users get it at once. To hold a release back from them, tag a prerelease (`vX.Y.Z-beta.N`): it moves neither `latest`, and goes to npm's `beta` dist-tag. |
+| Re-tagging a bad release | Don't. Roll forward with a new version — a moved tag makes the image and its source commit disagree permanently, and npm versions are immutable anyway (the `npm` job skips a version npm already has, so a re-run stages nothing). |
+| Re-running the workflow before approving | Stages the version a **second** time. The job's guard only sees published versions: `npm stage list` has no OIDC path, so CI has no credentials to read the staging area and cannot detect its own earlier stage. Harmless — `npm stage reject` the spare and approve one. |
+| A staged version looks missing | `npm view @throng/agent@X.Y.Z` printing nothing after a green workflow is expected: staged ≠ published. Use `npm stage list @throng/agent`. |
+| `latest` is not an E2B channel | A stable-version tag moves the image's `latest` and `<major>.<minor>` immediately, and npm's `latest` **when you approve the staged package**, even when the release is going only to the E2B beta channel. `npm install -g @throng/agent` users get it as soon as it is approved. To hold a release back from them, tag a prerelease (`vX.Y.Z-beta.N`): it moves neither `latest`, and goes to npm's `beta` dist-tag. Or simply leave it staged. |
 | Rollback | Revert the pin to the previous version, commit, tag, push. Old images stay on GHCR, so this always works. Beta-only means stable was never at risk. |
 
 ## Red flags — stop and ask
@@ -163,6 +191,7 @@ Image `0.4.1` (like `0.4.0`) is built through `throng-agent setup` and has not b
 - About to edit `STABLE_VERSION` without the user having said "stable" or "both".
 - About to tag the templates repo before the GHCR image is confirmed present.
 - About to run `changeset version`, `changeset publish`, or `npm run release`.
-- About to `npm publish` by hand, other than step 3 of the one-off first release.
+- About to `npm publish` by hand, other than step 3 of the one-off first release. (`npm stage approve` in step 3a is the normal path and is the user's to run, not yours.)
+- About to turn on the trusted publisher's "allow npm publish" toggle, or otherwise route around the approval step.
 - About to bump a version in any `package.json` as part of a release.
 - Working tree dirty, branch is not `main`, or CI is not green.
