@@ -100,7 +100,11 @@ A minimal manifest:
   "repos": [{ "url": "https://github.com/acme/app", "ref": "main", "dest": "app", "primary": true }],
   "setup_commands": ["npm install"],
   "github_token": "ghp_…",
-  "agent": { "platform": "claude", "auth": { "type": "api_key", "token": "sk-…" } }
+  "agent": {
+    "platform": "claude",
+    "auth": { "type": "api_key", "token": "sk-…" },
+    "claude": { "model": "claude-opus-5" }
+  }
 }
 ```
 

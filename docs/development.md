@@ -21,7 +21,14 @@ This repo mostly just provides the initialise API and a thin layer over the agen
    `@throng/agent-core` (pinned exact) and its A2A library.
 2. Implement `EngineAdapter` in `throng-agent-gemini/src/adapter.ts`, plus an
    agent-block validator that returns the resolved payload, and export the adapter
-   from the package barrel (`src/index.ts`).
+   from the package barrel (`src/index.ts`). `validateAgent` receives an
+   `AgentInput`, not the raw manifest: validate only your own
+   `agent.<platform>` section from `input.section`, reject every key in
+   `input.legacy` (there is no flat shape for a new engine), and take
+   `input.interactions` already validated by core — hand it to the wrapper
+   verbatim (the wrapper owns what a mode does to its engine) and reject the
+   section settings that contradict it, so a conflict is a `400` from
+   `/api/initialise` rather than a boot failure after it answered `202`.
 3. Add it to the `throng-agent` app's `createRegistry()` under its platform key:
 
    ```ts

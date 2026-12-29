@@ -9,10 +9,11 @@ The full reference for the JSON manifest that `POST /api/initialise` and `POST /
 - A list of setup commands to configure the environment
 - Credentials: either a control-plane endpoint to fetch short-lived GitHub tokens from, or a static token
 - Agent configuration:
-  - Platform type (claude, codex, etc.)
+  - Platform type (claude, codex)
   - Auth (a tagged credential — API key or, for claude, an OAuth token)
-  - Model
-  - Plugins
+  - Whether anybody is ever asked to approve what the agent does
+  - An engine section — the model, the prompt and everything else specific to
+    the platform selected
 
 ### Manifest Example
 
@@ -47,23 +48,77 @@ The full reference for the JSON manifest that `POST /api/initialise` and `POST /
     }
   },
   "agent": {
-    "platform": "claude",      // required — selects the engine adapter (claude | codex)
-    "auth": {                  // the one credential; see below
-      "type": "api_key",       // claude: api_key | oauth — codex: api_key
-      "token": "sk-…"
+    "platform": "claude",             // required — selects the engine adapter (claude | codex)
+    "auth": {                         // the one credential; see below
+      "type": "oauth",                // claude: api_key | oauth — codex: api_key
+      "token": "sk-ant-oat01-…"
     },
-    "model": "…",              // engine-specific
-    "permission_mode": "plan", // engine-specific (claude)
-    "thinking": { "type": "adaptive" }, // engine-specific (claude)
-    "effort": "high",          // engine-specific (claude)
-    "output_format": {         // engine-specific (claude) — structured output
-      "type": "json_schema",
-      "schema": { "type": "object" }
-    },
-    "plugins": []              // engine-specific (claude)
+    "interactions": { "mode": "allow-all" },  // shared by every engine; see below
+    "claude": {                       // the engine section, named after `platform`
+      "model": "claude-opus-5",
+      "effort": "medium",
+      "thinking": { "type": "adaptive" },
+      "system_prompt_append": "…",
+      "plugins": [
+        { "name": "superpowers", "marketplace": "obra/superpowers-marketplace", "ref": "main" }
+      ]
+    }
   }
 }
 ```
+
+Everything outside `agent` is engine-independent. The same task on Codex differs
+only in the `agent` block:
+
+```jsonc
+"agent": {
+  "platform": "codex",
+  "auth": { "type": "api_key", "token": "sk-…" },
+  "interactions": { "mode": "allow-all" },
+  "codex": {
+    "model": "gpt-5.5",
+    "model_reasoning_effort": "high",
+    "developer_instructions": "…",
+    "web_search_mode": "live"
+  }
+}
+```
+
+Both blocks are checked in as contract fixtures —
+[`manifest-v2-claude.json`](../throng-agent/fixtures/manifest-v2-claude.json) and
+[`manifest-v2-codex.json`](../throng-agent/fixtures/manifest-v2-codex.json) are
+complete `/api/initialise` bodies in the shape the Throng control plane sends,
+validated by the test suite, so a drift between the two sides fails here first.
+
+### The `agent` block
+
+Four keys, and only four: `platform`, `auth`, `interactions`, and one engine
+section named after the platform. Everything engine-specific lives inside that
+section, so the shared keys mean the same thing on every engine and the strict
+rules below can tell a misspelling from a key that belongs somewhere else.
+
+- **`platform`** (required) selects the adapter: `claude` or `codex`.
+- **`auth`** (optional) is the engine credential — see below.
+- **`interactions`** (optional) is the one permission setting both engines share.
+- **The engine section** is `agent.claude` under `platform: "claude"` and
+  `agent.codex` under `platform: "codex"`. It is required for codex
+  (`agent.codex: is required`); for claude it is optional only because the
+  deprecated flat shape is still read when it is absent.
+
+Nothing is ignored. A key that is not understood is a field-level `400`, because
+silently dropping one boots an agent the caller does not think it asked for:
+
+- An unknown key inside a section names itself —
+  `agent.codex.foo: is not a codex setting`.
+- A section belonging to another engine is rejected rather than skipped —
+  `agent.claude: does not belong to platform codex`.
+- An `agent`-level key that is none of the four is rejected too —
+  `agent.model: codex settings belong in agent.codex` — except for the Claude
+  legacy keys in legacy mode.
+- `auth` and `interactions` are agent-level only. Writing either inside a
+  section is an unknown-key error, not a second place to set it.
+- An explicit `null` for `interactions` or for a section is a present value of
+  the wrong type (`must be an object`), never read as absent.
 
 ### `agent.auth`
 
@@ -112,9 +167,25 @@ than a bet on the engine's internal precedence. When nothing is resolved at all
 left untouched: none of them held a non-blank value, so none of them are
 cleared, and an ambient `ANTHROPIC_API_KEY` survives. `ANTHROPIC_AUTH_TOKEN` is
 the exception: it is never a legitimate credential source, so it is scrubbed
-regardless of whether a type was selected. Codex has no such extra variable and
-a single-entry scheme table, so under codex only `OPENAI_API_KEY` is ever
-touched, and nothing at all is scrubbed when nothing resolves.
+regardless of whether a type was selected.
+
+**For codex the same guarantee has three parts.** `api_key → OPENAI_API_KEY` is
+the only scheme, and it behaves exactly as claude's does: cleared and re-set when
+a credential resolves, left untouched when none does. `CODEX_API_KEY` is the
+counterpart of `ANTHROPIC_AUTH_TOKEN` — the manifest never accepts it as input
+and a2a-codex prefers it over `OPENAI_API_KEY`, so it is deleted unconditionally,
+including on the path where nothing resolves at all. And a login **on disk**
+outranks both, which no environment scrub can reach, so boot refuses outright
+when it finds one: `$CODEX_HOME/auth.json` (default `~/.codex/auth.json`) exists,
+or `$CODEX_HOME/config.toml` sets `cli_auth_credentials_store` to `keyring` or
+`auto`. It refuses rather than warns, because the point of the manifest naming a
+credential is that it is the one billed, and a warning nobody reads until the
+invoice arrives does not deliver that. A blank or whitespace `CODEX_HOME` counts
+as unset, matching the CLI's own rule, and an absent or unreadable `config.toml`
+is fine — a missed check costs less than refusing to boot over a file Codex
+itself tolerates. `CODEX_API_KEY`, `CODEX_HOME` and `OPENAI_BASE_URL` are also
+reserved, alongside the Anthropic variables, so a project's `env` or `secrets`
+cannot set them and redirect either the account or the API host.
 
 Before any of that runs, a `~/.claude/settings.json` that *mentions*
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` in its
@@ -139,7 +210,89 @@ a stale `api_key` manifest resolves a credential from whichever variable is set
 with nothing to flag that the field was ignored. Update any manifest still using
 it.
 
-### `thinking` and `effort` (claude)
+### `agent.interactions`
+
+Optional, and shared by every engine: whether a person is ever asked to approve
+what the agent is about to do. Omit it and each wrapper keeps its own native
+behaviour (claude `acceptEdits`, codex `workspace-write` with approvals
+`never`). Throng's control plane always sends `allow-all`.
+
+| `mode` | What it means |
+| --- | --- |
+| `auto` | Nobody is asked, and the engine's own permission configuration decides what happens — `agent.claude.permission_mode`, or the Codex sandbox keys. This is the default when the block is absent. |
+| `ask` | An approval no rule answers is published to the A2A client as `input-required` and the task waits for a reply. Codex has no interaction flow of its own (`codex exec` never asks anybody), so it runs `ask` as `auto` and says so at start-up rather than refusing the config. |
+| `allow-all` | Nobody is asked and everything is accepted. The wrapper translates this into its engine's no-permission configuration. For containers and VMs only — which is what a Throng sandbox is. |
+
+What `allow-all` actually becomes:
+
+- **claude** — `permissionMode: "bypassPermissions"` with
+  `dangerouslyAllowBypassPermissions`, and `AskUserQuestion` added to
+  `disallowedTools`, so the model cannot stall a turn waiting for a person who
+  is not there.
+- **codex** — `sandboxMode: "danger-full-access"`, `approvalPolicy: "never"`,
+  `networkAccessEnabled: true`, and `defaultToolsApprovalMode: "approve"` on
+  every MCP server that does not set one. That last part is what makes the
+  throng and Linear tools callable at all: under `never` Codex cannot prompt for
+  approval, so an unapproved MCP tool call simply fails.
+
+A section setting that contradicts the mode is rejected **at validation** — the
+wrapper would refuse the same combination at start-up, which is a boot failure
+after `/api/initialise` has already answered `202`, where this is a field-level
+`400` the caller can act on:
+
+- `agent.claude.permission_mode` present and not `bypassPermissions`.
+- `agent.codex.sandbox_mode` present and not `danger-full-access`.
+- `agent.codex.network_access_enabled: false`.
+
+`agent.codex.approval_policy` needs no such rule: both values it accepts
+(`never`, `on-failure`) are compatible, and allow-all sets `never` regardless.
+
+The rest of the block belongs to the A2A wrapper, is checked for shape here and
+passed through verbatim: `timeoutMs` and `authTimeoutMs` (positive integers; how
+long an unanswered interaction waits in `ask` mode), `onTimeout` (`fail` or
+`deny`) and `autoAnswer` (a list of rules that answer without a person). Throng
+sets none of them. Any other key is
+`agent.interactions.<key>: is not an interactions setting`.
+
+### `agent.claude`
+
+Every Claude-specific setting, all optional:
+
+| Key | Accepted | a2a-claude config |
+| --- | --- | --- |
+| `model` | string | `claude.model` |
+| `effort` | `low` / `medium` / `high` / `xhigh` / `max` | `claude.effort` |
+| `thinking` | object, see below | `claude.thinking` |
+| `permission_mode` | `acceptEdits` / `dontAsk` / `plan` / `bypassPermissions` | `claude.permissionMode`, plus `dangerouslyAllowBypassPermissions` for `bypassPermissions` |
+| `system_prompt_append` | string; exclusive with `custom_system_prompt` | `claude.systemPromptAppend` |
+| `custom_system_prompt` | string; exclusive with `system_prompt_append` | `claude.customSystemPrompt` |
+| `allowed_tools` / `disallowed_tools` | list of tool names | `claude.allowedTools` / `claude.disallowedTools` |
+| `max_turns` | number | `claude.maxTurns` |
+| `output_format` | object, see below | `claude.outputFormat` |
+| `plugins` | list of marketplace plugins, see below | `claude.marketplaces` + `claude.enabledPlugins` |
+
+The two system-prompt keys are mutually exclusive in the SDK — one appends to the
+built-in prompt, the other replaces it — so sending both is a `400` rather than a
+coin toss. `model`, `effort`, `thinking`, `permission_mode`, `output_format` and
+`plugins` are validated at initialise; `allowed_tools`, `disallowed_tools` and
+`max_turns` are forwarded by type instead, so a value of the wrong type is
+dropped when the config is built rather than rejected. A key the table does not
+list is `agent.claude.<key>: is not a claude setting`.
+
+Each `plugins` entry is `{ "name", "marketplace", "marketplace_id"?, "ref"? }`,
+where `marketplace` is `"owner/repo"` or an `https://` git URL and the SDK
+installs the plugin itself. Pre-installed directories (`path`) and commit pins
+(`sha`) are rejected — the wrapper has a field for neither — and a marketplace
+with no `ref` is reported at boot as unpinned, since what it installs can change
+between runs.
+
+What is *not* a manifest key, because it is a property of a Throng sandbox rather
+than of a task: `settingSources: ["project"]`, which loads the working
+directory's `CLAUDE.md` and committed `.claude/settings.json` while keeping the
+host's `~/.claude` out, and `timeouts.prompt: 0`, which removes the wrapper's
+ten-minute bound on a turn.
+
+#### `thinking` and `effort` (claude)
 
 - **`thinking`** is optional. It controls extended thinking on the Claude
   model. It takes one of three shapes:
@@ -152,7 +305,7 @@ it.
 - **`effort`** is optional and sets the reasoning effort level: one of
   `low`, `medium`, `high`, `xhigh`, `max`.
 
-### `output_format` (claude)
+#### `output_format` (claude)
 
 Optional. Constrains the model's turn output to a JSON Schema. Omit it and the
 agent returns freeform text, which is the default.
@@ -186,6 +339,88 @@ Two consequences worth knowing before you enable it:
   every turn. That message usually means a schema bug, but not always: the SDK
   reports the same exhaustion when structured output is retracted by a model
   fallback, so rule out the schema before concluding the model is at fault.
+
+#### The flat claude shape (deprecated)
+
+Before the engine section existed, the keys in the table above sat directly on
+`agent`. That shape still works, unchanged, and is what
+[`manifest-v1-claude.json`](../throng-agent/fixtures/manifest-v1-claude.json)
+pins:
+
+```jsonc
+"agent": {
+  "platform": "claude",
+  "auth": { "type": "api_key", "token": "sk-…" },
+  "model": "claude-opus-5",            // deprecated: belongs in agent.claude
+  "permission_mode": "bypassPermissions"
+}
+```
+
+It applies only when `agent.claude` is **absent**; once a section is present,
+every leftover flat key is a `400` (`agent.model: belongs in agent.claude`), so a
+half-migrated manifest can never be ambiguous about which half was read. The
+keys, the values and the resulting config are the section's, and only the error
+paths differ (`agent.permission_mode` rather than
+`agent.claude.permission_mode`); one warning per initialise names the keys that
+should move. It is removed one stable image release after the Throng control
+plane ships the v2 shape.
+
+There is one behavioural difference. A flat `permission_mode: "bypassPermissions"`
+is translated into `interactions.mode: "allow-all"`. The flat shape predates
+`interactions`, so bypass was the only way it could say "nobody is asked
+anything", and translating it is what runs the wrapper's allow-all path for those
+callers — including, now, disabling `AskUserQuestion`. No other permission mode
+is translated: `plan` stays `plan`, with no `interactions` set at all.
+
+An explicit `interactions` always wins, and suppresses the translation — the
+caller said what it meant. The only cross-check is the allow-all conflict above:
+under `interactions.mode: "allow-all"`, a `permission_mode` that is present and
+not `bypassPermissions` is a `400` on `agent.permission_mode`.
+
+### `agent.codex`
+
+Required under `platform: "codex"`, and the only place Codex settings may be
+written — there is no flat shape for codex, so a key at `agent` level is
+`agent.<key>: codex settings belong in agent.codex` rather than something read
+out of habit from the Claude shape.
+
+| Key | Accepted | a2a-codex config |
+| --- | --- | --- |
+| `model` | **required**, non-blank string | `codex.model` |
+| `model_reasoning_effort` | `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` / `ultra` | `codex.configOverrides.model_reasoning_effort` |
+| `developer_instructions` | string; trimmed, and a blank one dropped | `codex.developerInstructions` |
+| `web_search_mode` | `disabled` / `cached` / `live` | `codex.webSearchMode` |
+| `sandbox_mode` | `read-only` / `workspace-write` / `danger-full-access` | `codex.sandboxMode` |
+| `approval_policy` | `never` / `on-failure` | `codex.approvalPolicy` |
+| `network_access_enabled` | boolean | `codex.networkAccessEnabled` |
+| `additional_directories` | list of non-empty strings | `codex.additionalDirectories`, merged with the attachments directory |
+
+`model` is the one required key: the caller always names the model it is paying
+for, so a missing one is a bug rather than a request for whatever default the
+engine would pick. The effort vocabulary is Codex's own and is matched
+**case-sensitively, with no normalisation** — `"High"` is a `400`, not a
+spelling quietly fixed up — and it is the one setting Codex exposes only through
+its config file, which is why the adapter synthesises `configOverrides` for it.
+`configOverrides` itself is not a manifest key: a raw pass-through would defeat
+the point of a strict section. A blank `developer_instructions` is dropped
+rather than sent, because Codex refuses an empty one. `additional_directories`
+is merged with the directory the manifest's `attachments` are downloaded into,
+deduplicated, so a manifest that already names that path does not grant it
+twice. `approval_policy` takes only the two values a2a-codex 2.x accepts —
+`untrusted` and `on-request` are refused at start-up by the wrapper, so they are
+refused here too. Anything else is
+`agent.codex.<key>: is not a codex setting`.
+
+The rest is fixed by the adapter, because these are properties of a Throng
+sandbox rather than of a task:
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| `codex.skipGitRepoCheck` | `true` | The check exists to stop a human running Codex in the wrong directory; here Throng chooses the directory, and a manifest with no repos gives it a plain one Codex would otherwise refuse to start in. |
+| `session.ttl` | 30 days | A context's Codex thread is the task's memory of its own run, and a Throng task can sit paused overnight. At the wrapper's one-hour default the next message would silently open a fresh thread, having forgotten everything. |
+| `timeouts.prompt` | `0` | A turn has no useful upper bound — a long build or a deep refactor can run for hours. a2a-codex 2.1.0 does not apply this timeout, but it is pinned anyway so a later version that does cannot cut a turn short on an upgrade. |
+| `agentCard`, `server` | as for claude | One skill on the card (A2A v1.0 requires at least one), and a bind on `0.0.0.0` that a container's `HOSTNAME`/`PORT` cannot perturb. |
+
 
 ### `credentials`, `github_token` and `user_identity`
 
