@@ -29,12 +29,12 @@ section is a value of the wrong type, not an absent key.
 still reads today's keys from `agent` itself, with one warning per initialise naming the keys that
 should move; it is removed one stable image release after the control plane ships the v2 shape. Once a
 section is present, a leftover flat key is an error, so a half-migrated manifest cannot be ambiguous.
-Everything about those manifests is unchanged except one thing: a flat
-`permission_mode: "bypassPermissions"` is now translated into `interactions.mode: "allow-all"`, which
-runs the wrapper's allow-all path — so those runs also lose the `AskUserQuestion` tool, and the model
-can no longer stall a turn waiting for a person who is not there. No other mode is translated (`plan`
-stays `plan`), and an explicit `interactions` always wins; the only cross-check is that a
-`permission_mode` other than `bypassPermissions` is rejected under `allow-all`.
+One live behaviour change rides along: a flat `permission_mode: "bypassPermissions"` is now translated
+into `interactions.mode: "allow-all"`, which runs the wrapper's allow-all path — so those runs also
+lose the `AskUserQuestion` tool, and the model can no longer stall a turn waiting for a person who is
+not there. Nothing else about those manifests changes: no other mode is translated (`plan` stays
+`plan`), and an explicit `interactions` always wins; the only cross-check is that a `permission_mode`
+other than `bypassPermissions` is rejected under `allow-all`.
 
 **Codex parity.** `agent.codex` takes `model` (required), `model_reasoning_effort` (Codex's own
 `none…ultra` vocabulary, matched case-sensitively and mapped onto `configOverrides`, the one setting
@@ -43,8 +43,8 @@ Codex exposes only through its config file), `developer_instructions`, `web_sear
 merged with the attachments directory and deduplicated. `interactions` reaches a2a-codex verbatim, so
 `allow-all` opens the sandbox and the network and pre-approves every MCP server's tools, which is what
 makes the throng and Linear tools callable at all; a `sandbox_mode` or `network_access_enabled` that
-contradicts the mode is a `400` at validation — stricter than the wrapper, which cannot tell its own
-defaults from a value the caller chose. The adapter fixes what is a property of the
+contradicts the mode is a `400` at validation rather than the boot failure the wrapper would raise
+after `/api/initialise` had already answered `202`. The adapter fixes what is a property of the
 sandbox rather than the task: `skipGitRepoCheck: true` (so a repo-less workspace boots),
 `session.ttl` of 30 days (so a task paused overnight resumes the same thread instead of silently
 forgetting its run) and `timeouts.prompt: 0`.
