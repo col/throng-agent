@@ -12,6 +12,13 @@ const fixture = (name: string): Record<string, any> =>
 
 const WORKDIR = "/home/user/workspace/app";
 const ATTACHMENTS = "/home/user/workspace/attachments";
+// What the fixtures' single plugin entry resolves to: id from marketplace_id,
+// repo from marketplace, ref from ref.
+const MARKETPLACES = {
+  "superpowers-marketplace": {
+    source: { source: "github", repo: "obra/superpowers-marketplace", ref: "main" },
+  },
+};
 
 // validate() + the adapter's own buildAgentConfig, the pair boot runs. The
 // config comes back loosely typed: each engine's AgentConfig is its own type.
@@ -46,7 +53,9 @@ describe("manifest contract fixtures", () => {
     expect(cfg.claude.thinking).toEqual({ type: "adaptive" });
     expect(cfg.claude.systemPromptAppend).toMatch(/working on/);
     expect(cfg.claude.enabledPlugins).toEqual({ "superpowers@superpowers-marketplace": true });
-    expect(cfg.claude.marketplaces).toBeDefined();
+    // The fixture's marketplace and ref both land here (the id is explicit, so
+    // only this map observes them): dropping either from the manifest changes it.
+    expect(cfg.claude.marketplaces).toEqual(MARKETPLACES);
     expect(cfg.claude.additionalDirectories).toEqual([ATTACHMENTS]);
     expect(cfg.mcp.throng.url).toMatch(/\/mcp$/);
 
@@ -85,6 +94,7 @@ describe("manifest contract fixtures", () => {
     expect(cfg.claude.thinking).toEqual({ type: "adaptive" });
     expect(cfg.claude.systemPromptAppend).toMatch(/working on/);
     expect(cfg.claude.enabledPlugins).toEqual({ "superpowers@superpowers-marketplace": true });
+    expect(cfg.claude.marketplaces).toEqual(MARKETPLACES);
     expect(cfg.claude.additionalDirectories).toEqual([ATTACHMENTS]);
 
     // One deprecation line for the validation, naming the keys and nothing else.
