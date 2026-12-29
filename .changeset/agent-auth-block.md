@@ -26,8 +26,9 @@ and the run would silently bill the wrong account. Whichever type is selected, `
 winner is set. When nothing resolves at all, the scheme variables are left as-is — none of them held a
 non-blank value, so an ambient `ANTHROPIC_API_KEY` survives untouched — but `ANTHROPIC_AUTH_TOKEN` is
 still scrubbed, since it is never a legitimate credential source regardless of whether a type was
-selected. Codex has a single-entry table and no extra variable to scrub, so under codex only
-`OPENAI_API_KEY` is ever touched, and nothing is touched when nothing resolves.
+selected. Codex has a single-entry table, so `OPENAI_API_KEY` is the only scheme variable it
+ever touches and it too is left alone when nothing resolves; `CODEX_API_KEY` is its counterpart to
+`ANTHROPIC_AUTH_TOKEN` and is scrubbed unconditionally, including when nothing resolves.
 
 The claude settings guard (`assertNoAnthropicKeyInSettings` → `assertNoAnthropicCredentialInSettings`)
 widens to match: a `~/.claude/settings.json` is now a hard boot error if its `env` block *mentions*

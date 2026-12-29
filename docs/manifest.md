@@ -235,17 +235,29 @@ What `allow-all` actually becomes:
   throng and Linear tools callable at all: under `never` Codex cannot prompt for
   approval, so an unapproved MCP tool call simply fails.
 
-A section setting that contradicts the mode is rejected **at validation** — the
-wrapper would refuse the same combination at start-up, which is a boot failure
-after `/api/initialise` has already answered `202`, where this is a field-level
-`400` the caller can act on:
+A section setting that contradicts the mode is rejected **at validation**, so it
+is a field-level `400` the caller can act on rather than something discovered
+later:
 
 - `agent.claude.permission_mode` present and not `bypassPermissions`.
 - `agent.codex.sandbox_mode` present and not `danger-full-access`.
 - `agent.codex.network_access_enabled: false`.
 
-`agent.codex.approval_policy` needs no such rule: both values it accepts
-(`never`, `on-failure`) are compatible, and allow-all sets `never` regardless.
+Throng is deliberately stricter than the wrapper here. A wrapper checks the
+*merged* config, where `acceptEdits`, `workspace-write` and
+`network_access_enabled: false` are its own defaults and cannot be told from
+"not set", so it would start on all three; Throng knows the caller wrote them
+and says so. The cases a wrapper does refuse — a `plan` permission mode, a
+`read-only` sandbox — would otherwise fail the boot after `/api/initialise` had
+already answered `202`.
+
+`agent.codex.approval_policy` needs no such rule: allow-all sets `never`, and
+neither accepted value means anything else anyway (see below).
+
+The one conflict still left to start-up is an `autoAnswer` rule that declines
+rather than approves: neither engine can ask anybody under `allow-all`, so such
+a rule is refused by the wrapper at boot, not at validation — core checks only
+that `autoAnswer` is a list.
 
 The rest of the block belongs to the A2A wrapper, is checked for shape here and
 passed through verbatim: `timeoutMs` and `authTimeoutMs` (positive integers; how
@@ -274,10 +286,12 @@ Every Claude-specific setting, all optional:
 The two system-prompt keys are mutually exclusive in the SDK — one appends to the
 built-in prompt, the other replaces it — so sending both is a `400` rather than a
 coin toss. `model`, `effort`, `thinking`, `permission_mode`, `output_format` and
-`plugins` are validated at initialise; `allowed_tools`, `disallowed_tools` and
-`max_turns` are forwarded by type instead, so a value of the wrong type is
-dropped when the config is built rather than rejected. A key the table does not
-list is `agent.claude.<key>: is not a claude setting`.
+`plugins` are validated at initialise. `allowed_tools`, `disallowed_tools`,
+`max_turns`, `system_prompt_append` and `custom_system_prompt` are forwarded by
+type instead: a value of the wrong type is dropped when the config is built
+rather than rejected, so a non-string system prompt is a `200` and an agent
+running without it. (For those two, only the exclusivity above is validated.) A
+key the table does not list is `agent.claude.<key>: is not a claude setting`.
 
 Each `plugins` entry is `{ "name", "marketplace", "marketplace_id"?, "ref"? }`,
 where `marketplace` is `"owner/repo"` or an `https://` git URL and the SDK
@@ -359,10 +373,10 @@ pins:
 It applies only when `agent.claude` is **absent**; once a section is present,
 every leftover flat key is a `400` (`agent.model: belongs in agent.claude`), so a
 half-migrated manifest can never be ambiguous about which half was read. The
-keys, the values and the resulting config are the section's, and only the error
-paths differ (`agent.permission_mode` rather than
-`agent.claude.permission_mode`); one warning per initialise names the keys that
-should move. It is removed one stable image release after the Throng control
+keys and the values are the section's, the error paths differ
+(`agent.permission_mode` rather than `agent.claude.permission_mode`), one
+warning per initialise names the keys that should move, and the resulting config
+is the same but for the one translation below. It is removed one stable image release after the Throng control
 plane ships the v2 shape.
 
 There is one behavioural difference. A flat `permission_mode: "bypassPermissions"`
@@ -391,7 +405,7 @@ out of habit from the Claude shape.
 | `developer_instructions` | string; trimmed, and a blank one dropped | `codex.developerInstructions` |
 | `web_search_mode` | `disabled` / `cached` / `live` | `codex.webSearchMode` |
 | `sandbox_mode` | `read-only` / `workspace-write` / `danger-full-access` | `codex.sandboxMode` |
-| `approval_policy` | `never` / `on-failure` | `codex.approvalPolicy` |
+| `approval_policy` | `never` / `on-failure` — both run as `never`, see below | `codex.approvalPolicy` |
 | `network_access_enabled` | boolean | `codex.networkAccessEnabled` |
 | `additional_directories` | list of non-empty strings | `codex.additionalDirectories`, merged with the attachments directory |
 
@@ -406,10 +420,18 @@ the point of a strict section. A blank `developer_instructions` is dropped
 rather than sent, because Codex refuses an empty one. `additional_directories`
 is merged with the directory the manifest's `attachments` are downloaded into,
 deduplicated, so a manifest that already names that path does not grant it
-twice. `approval_policy` takes only the two values a2a-codex 2.x accepts —
-`untrusted` and `on-request` are refused at start-up by the wrapper, so they are
-refused here too. Anything else is
-`agent.codex.<key>: is not a codex setting`.
+twice. Anything else is `agent.codex.<key>: is not a codex setting`.
+
+`approval_policy` deserves one warning: **neither value changes anything.**
+a2a-codex builds every turn's thread with `approvalPolicy: "never"`, coercing
+`on-failure` to it — `codex exec` has always run `on-failure` that way, and the
+wrapper's own type calls the value deprecated for exactly that reason. This is
+not an allow-all effect: a task with `interactions.mode: "auto"` and
+`approval_policy: "on-failure"` gets a `200` and still never escalates a failed
+command, because there is nobody in a Throng sandbox to escalate to. The two
+values Codex's own CLI offers for that — `on-request` and `untrusted` — are
+refused by the wrapper at start-up, so the manifest does not accept them
+either.
 
 The rest is fixed by the adapter, because these are properties of a Throng
 sandbox rather than of a task:
@@ -419,8 +441,7 @@ sandbox rather than of a task:
 | `codex.skipGitRepoCheck` | `true` | The check exists to stop a human running Codex in the wrong directory; here Throng chooses the directory, and a manifest with no repos gives it a plain one Codex would otherwise refuse to start in. |
 | `session.ttl` | 30 days | A context's Codex thread is the task's memory of its own run, and a Throng task can sit paused overnight. At the wrapper's one-hour default the next message would silently open a fresh thread, having forgotten everything. |
 | `timeouts.prompt` | `0` | A turn has no useful upper bound — a long build or a deep refactor can run for hours. a2a-codex 2.1.0 does not apply this timeout, but it is pinned anyway so a later version that does cannot cut a turn short on an upgrade. |
-| `agentCard`, `server` | as for claude | One skill on the card (A2A v1.0 requires at least one), and a bind on `0.0.0.0` that a container's `HOSTNAME`/`PORT` cannot perturb. |
-
+| `agentCard`, `server` | the same on both engines | One `software-development` skill on the card (A2A v1.0 requires at least one and the wrapper declares none), and a bind on `0.0.0.0` that a container's `HOSTNAME`/`PORT` cannot perturb. |
 
 ### `credentials`, `github_token` and `user_identity`
 
