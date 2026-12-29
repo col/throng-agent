@@ -129,6 +129,25 @@ export function validateClaudeAgent(
   if ("model" in a && typeof a.model !== "string") {
     errors.push({ field: `${prefix}model`, reason: "must be a string" });
   }
+  // Type-checked rather than forwarded blind. `build.ts` attaches each of
+  // these only when it already has the right type, so a wrong-typed value used
+  // to be dropped on the floor: a non-string system_prompt_append booted an
+  // agent without the Throng prompt, and a `disallowed_tools: "Bash"` booted
+  // one with no deny list at all — both after initialise had answered 202. The
+  // value ranges stay the wrapper's business; only the type is Throng's.
+  for (const key of ["system_prompt_append", "custom_system_prompt"] as const) {
+    if (key in a && typeof a[key] !== "string") {
+      errors.push({ field: `${prefix}${key}`, reason: "must be a string" });
+    }
+  }
+  for (const key of ["allowed_tools", "disallowed_tools"] as const) {
+    if (key in a && !(Array.isArray(a[key]) && (a[key] as unknown[]).every((t) => typeof t === "string"))) {
+      errors.push({ field: `${prefix}${key}`, reason: "must be a list of strings" });
+    }
+  }
+  if ("max_turns" in a && typeof a.max_turns !== "number") {
+    errors.push({ field: `${prefix}max_turns`, reason: "must be a number" });
+  }
   if ("effort" in a && !EFFORT_LEVELS.has(a.effort as string)) {
     errors.push({ field: `${prefix}effort`, reason: "must be one of low/medium/high/xhigh/max" });
   }

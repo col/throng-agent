@@ -411,6 +411,33 @@ describe.each(MODES)("validateClaudeAgent: $mode", ({ prefix, input }) => {
     }
   });
 
+  // Every one of these used to validate, answer 202, and then be dropped by
+  // build.ts's typeof/Array.isArray forwarding: a wrong-typed system prompt
+  // booted an agent without the Throng prompt at all, and a typo'd
+  // disallowed_tools booted one with no deny list.
+  it.each([
+    ["system_prompt_append", 123, "must be a string"],
+    ["custom_system_prompt", { text: "x" }, "must be a string"],
+    ["allowed_tools", "Bash", "must be a list of strings"],
+    ["allowed_tools", [1], "must be a list of strings"],
+    ["disallowed_tools", "Bash", "must be a list of strings"],
+    ["disallowed_tools", [null], "must be a list of strings"],
+    ["max_turns", "5", "must be a number"],
+    ["max_turns", null, "must be a number"],
+  ])("rejects a wrong-typed %s (%j)", (key, value, reason) => {
+    const r = validateClaudeAgent(input({ [key]: value }), {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors).toContainEqual({ field: `${prefix}${key}`, reason });
+  });
+
+  it("accepts the well-typed forms of those keys", () => {
+    const r = validateClaudeAgent(
+      input({ system_prompt_append: "x", allowed_tools: [], disallowed_tools: ["Bash"], max_turns: 5 }),
+      {},
+    );
+    expect(r.ok).toBe(true);
+  });
+
   it("rejects system_prompt_append together with custom_system_prompt", () => {
     const r = validateClaudeAgent(input({ system_prompt_append: "a", custom_system_prompt: "b" }), {});
     expect(r.ok).toBe(false);

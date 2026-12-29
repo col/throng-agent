@@ -289,12 +289,14 @@ Every Claude-specific setting, all optional:
 
 The two system-prompt keys are mutually exclusive in the SDK — one appends to the
 built-in prompt, the other replaces it — so sending both is a `400` rather than a
-coin toss. `model`, `effort`, `thinking`, `permission_mode`, `output_format` and
-`plugins` are validated at initialise. `allowed_tools`, `disallowed_tools`,
-`max_turns`, `system_prompt_append` and `custom_system_prompt` are forwarded by
-type instead: a value of the wrong type is dropped when the config is built
-rather than rejected, so a non-string system prompt is a `200` and an agent
-running without it. (For those two, only the exclusivity above is validated.) A
+coin toss. Every key in the table is validated at initialise: the enums and
+object shapes above, and the plain types of the rest — `system_prompt_append`
+and `custom_system_prompt` must be strings, `allowed_tools` and
+`disallowed_tools` lists of strings, `max_turns` a number. Nothing is forwarded
+on trust, because the config builder attaches each key only when it already has
+the right type: a wrong-typed value would otherwise be dropped silently, and a
+`disallowed_tools: "Bash"` would boot an agent with no deny list rather than
+the one it asked for. Value *ranges* are the SDK's to judge, not this side's. A
 key the table does not list is `agent.claude.<key>: is not a claude setting`.
 
 Each `plugins` entry is `{ "name", "marketplace", "marketplace_id"?, "ref"? }`,
