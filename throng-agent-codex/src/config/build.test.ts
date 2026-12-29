@@ -45,7 +45,11 @@ describe("buildAgentConfig", () => {
         web_search_mode: "live",
         sandbox_mode: "danger-full-access",
         // "on-failure" is the only policy distinguishable from the wrapper's
-        // default, so it is what proves the key is mapped rather than defaulted.
+        // default, so it is what shows the key reaching codex.approvalPolicy
+        // rather than being defaulted there. What it reaches is all this pins:
+        // a2a-codex coerces "on-failure" back to "never" on every turn, and
+        // applyAllowAll overwrites it outright, so the value changes nothing
+        // about the run (docs/manifest.md, "neither value changes anything").
         approval_policy: "on-failure",
         network_access_enabled: true,
       }),
@@ -142,8 +146,9 @@ describe("additional directories", () => {
     expect(cfg.codex.additionalDirectories).toEqual(["/w/attachments"]);
   });
 
-  // The wrapper's own default is [], so "unset" means nothing was added.
-  it("leaves additionalDirectories unset when both are empty", () => {
+  // [] is the wrapper's own default, which resolveConfig fills in: the adapter
+  // adding nothing and the adapter adding an empty list are the same config.
+  it("falls through to the wrapper's default when the manifest and core name no directories", () => {
     const cfg = buildAgentConfig(manifest({ model: "gpt-5-codex" }), "/work/app");
 
     expect(cfg.codex.additionalDirectories).toEqual([]);
