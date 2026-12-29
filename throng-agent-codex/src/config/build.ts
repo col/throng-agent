@@ -3,11 +3,22 @@ import type { Manifest } from "@throng/agent-core";
 import type { ResolvedCodexAgent } from "../manifest/codex-agent.js";
 
 /**
+ * 30 days, against a2a-codex's one-hour default. A context's Codex thread is
+ * the task's memory of its own run, and a Throng task can sit paused overnight
+ * or longer between turns; at the default the next message would silently open
+ * a fresh thread and the agent would have forgotten everything it had done. The
+ * window only has to outlive the sandbox, which no task does by this much.
+ */
+export const CODEX_SESSION_TTL_MS = 2_592_000_000;
+
+/**
  * Builds a fully-defaulted a2a-codex config: a Throng base (name + full host
- * isolation + a deterministic bind) overlaid with the manifest's `agent` keys
- * and the caller's working directory — the primary repo, or the workspace root
- * when the manifest carries no repos. `resolveConfig(undefined, overrides)`
- * applies a2a-codex's own DEFAULTS underneath our overrides.
+ * isolation + a deterministic bind) overlaid with the validated `agent.codex`
+ * section and the caller's working directory — the primary repo, or the
+ * workspace root when the manifest carries no repos.
+ * `resolveConfig(undefined, overrides)` applies a2a-codex's own DEFAULTS
+ * underneath our overrides, so every key the section left unset keeps the
+ * wrapper's default.
  *
  * The `server` block is pinned explicitly (rather than left to a2a-codex's
  * env-var merge) so a container's HOSTNAME/PORT can never perturb the bind —
@@ -20,29 +31,45 @@ import type { ResolvedCodexAgent } from "../manifest/codex-agent.js";
 export function buildAgentConfig(
   manifest: Manifest<ResolvedCodexAgent>,
   workingDirectory: string,
+  additionalDirectories: string[] = [],
 ): Required<AgentConfig> {
-  const a = manifest.agent.keys;
-  const codex: CodexConfig = { workingDirectory };
+  const s = manifest.agent.section;
+  const codex: CodexConfig = {
+    workingDirectory,
+    model: s.model,
+    // The working directory is the primary repo's destination, or the
+    // workspace root when the manifest carries no repos — and in that second
+    // case it is a plain directory Codex's git check would refuse to start in.
+    // Whether the sandbox happens to hold a repo is not the task's choice.
+    skipGitRepoCheck: true,
+  };
 
-  if (typeof a.model === "string") codex.model = a.model;
-  if (typeof a.sandbox_mode === "string") {
-    codex.sandboxMode = a.sandbox_mode as CodexConfig["sandboxMode"];
+  // Codex exposes reasoning effort only through its own config file, never as
+  // an SDK option, so it is the one key the adapter synthesises rather than
+  // renames. Attached only when the manifest asked for it, so the model's own
+  // default effort holds otherwise.
+  if (s.model_reasoning_effort !== undefined) {
+    codex.configOverrides = { model_reasoning_effort: s.model_reasoning_effort };
   }
-  if (typeof a.approval_policy === "string") {
-    codex.approvalPolicy = a.approval_policy as CodexConfig["approvalPolicy"];
+
+  // Straight renames, snake_case to the wrapper's field names. The section is
+  // already validated against the wrapper's own value sets, so no casts.
+  if (s.developer_instructions !== undefined) {
+    codex.developerInstructions = s.developer_instructions;
   }
-  if (typeof a.network_access_enabled === "boolean") {
-    codex.networkAccessEnabled = a.network_access_enabled;
+  if (s.web_search_mode !== undefined) codex.webSearchMode = s.web_search_mode;
+  if (s.sandbox_mode !== undefined) codex.sandboxMode = s.sandbox_mode;
+  if (s.approval_policy !== undefined) codex.approvalPolicy = s.approval_policy;
+  if (s.network_access_enabled !== undefined) {
+    codex.networkAccessEnabled = s.network_access_enabled;
   }
-  if (typeof a.web_search_mode === "string") {
-    codex.webSearchMode = a.web_search_mode as CodexConfig["webSearchMode"];
-  }
-  if (typeof a.developer_instructions === "string") {
-    codex.developerInstructions = a.developer_instructions;
-  }
-  if (Array.isArray(a.additional_directories)) {
-    codex.additionalDirectories = a.additional_directories as string[];
-  }
+
+  // The manifest's directories first, then core's (today the attachments dir),
+  // deduplicated: a manifest that already names the attachments dir would
+  // otherwise grant Codex the same path twice. Left unset when empty so the
+  // wrapper's own default stands.
+  const dirs = [...new Set([...(s.additional_directories ?? []), ...additionalDirectories])];
+  if (dirs.length > 0) codex.additionalDirectories = dirs;
 
   const overrides: Partial<AgentConfig> = {
     agentCard: {
@@ -68,7 +95,26 @@ export function buildAgentConfig(
       advertiseProtocol: (process.env.ADVERTISE_PROTOCOL ?? "https") as "http" | "https",
     },
     codex,
+    // `cleanupInterval` is deliberately left to the wrapper: it only controls
+    // how often expired bindings are forgotten, which the ttl above already
+    // decides the meaning of.
+    session: { ttl: CODEX_SESSION_TTL_MS },
+    // A Throng turn has no useful upper bound — a long build, a slow test suite
+    // or a deep refactor can legitimately run for hours. a2a-codex does not
+    // apply this timeout today (a Codex turn runs until Codex ends it or the
+    // task is cancelled, and the field exists so a config shared with another
+    // wrapper loads), but it is pinned at 0 anyway so a version that starts
+    // honouring it cannot cut a turn short on an upgrade.
+    timeouts: { prompt: 0 },
   };
+
+  // Verbatim: core validated the keys and a2a-codex's applyAllowAll owns what
+  // the mode does to the sandbox, approval and network settings. The cast
+  // bridges core's structural twin of InteractionsConfig, whose `autoAnswer`
+  // entries stay `unknown[]` because core cannot import the wrapper's rule type.
+  if (manifest.agent.interactions) {
+    overrides.interactions = manifest.agent.interactions as AgentConfig["interactions"];
+  }
 
   // `mcp` is a sibling of `codex` on AgentConfig, not a field inside it.
   // `headers` holds a live bearer token and must never be logged. Attached

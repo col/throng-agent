@@ -21,16 +21,24 @@ export class CodexEngineAdapter
     }
   }
 
-  buildAgentConfig(manifest: Manifest<ResolvedCodexAgent>, workingDirectory: string): Required<AgentConfig> {
-    return buildAgentConfig(manifest, workingDirectory);
+  buildAgentConfig(
+    manifest: Manifest<ResolvedCodexAgent>,
+    workingDirectory: string,
+    additionalDirectories?: string[],
+  ): Required<AgentConfig> {
+    return buildAgentConfig(manifest, workingDirectory, additionalDirectories);
   }
 
   async createA2AServer(config: Required<AgentConfig>): Promise<ServerHandle> {
-    // Core's generic boot log can't know about the codex sandbox/approval knobs;
-    // surface them here so operators keep the visibility they'd expect.
+    // Core's generic boot log can't know about the codex knobs; surface them
+    // here so operators keep the visibility they'd expect. Values only —
+    // `developerInstructions` and anything credential-shaped stay out.
     log.info("starting Codex A2A server", {
       sandboxMode: config.codex?.sandboxMode,
       approvalPolicy: config.codex?.approvalPolicy,
+      webSearchMode: config.codex?.webSearchMode,
+      modelReasoningEffort: config.codex?.configOverrides?.model_reasoning_effort,
+      interactions: config.interactions?.mode,
     });
     const handle: CodexServerHandle = await createA2AServer(config);
     return handle;
