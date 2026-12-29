@@ -77,11 +77,94 @@ describe("splitAgentBlock", () => {
       timeoutMs: 30000,
       authTimeoutMs: 60000,
       onTimeout: "deny",
-      autoAnswer: [{ match: "x", answer: "y" }, "z"],
+      autoAnswer: [{ match: { tool: "Bash" }, answer: { kind: "allow_once" } }],
     };
     const r = splitAgentBlock({ platform: "codex", interactions }, "codex", platforms);
     expect(r).toEqual({ ok: true, input: expect.objectContaining({ interactions }) });
     if (r.ok) expect(r.input.interactions).toBe(interactions);
+  });
+
+  // The inside of `match` is the wrapper's vocabulary, not Throng's, so only
+  // the rule's own shape is checked: anything the wrapper's
+  // resolveInteractionPolicy would throw a TypeError over at boot.
+  it.each([
+    ["z", 0],
+    [null, 0],
+    [[], 0],
+    [{ answer: { kind: "allow_once" } }, 0],
+    [{ match: { tool: "Bash" } }, 0],
+    [{ match: "x", answer: { kind: "allow_once" } }, 0],
+    [{ match: { tool: "Bash" }, answer: "y" }, 0],
+    [{ match: [], answer: { kind: "allow_once" } }, 0],
+  ])("rejects a malformed autoAnswer rule %j", (rule) => {
+    const r = splitAgentBlock(
+      { platform: "codex", interactions: { autoAnswer: [rule] } },
+      "codex",
+      platforms,
+    );
+    expect(r).toEqual({
+      ok: false,
+      errors: [
+        { field: "agent.interactions.autoAnswer[0]", reason: "must be an object with match and answer" },
+      ],
+    });
+  });
+
+  it("names the offending index when a later rule is malformed", () => {
+    const r = splitAgentBlock(
+      {
+        platform: "codex",
+        interactions: { autoAnswer: [{ match: {}, answer: { kind: "allow_once" } }, "z"] },
+      },
+      "codex",
+      platforms,
+    );
+    expect(r).toEqual({
+      ok: false,
+      errors: [
+        { field: "agent.interactions.autoAnswer[1]", reason: "must be an object with match and answer" },
+      ],
+    });
+  });
+
+  it("accepts an empty match object, which matches everything", () => {
+    const interactions = { autoAnswer: [{ match: {}, answer: { optionId: "allow" } }] };
+    const r = splitAgentBlock({ platform: "codex", interactions }, "codex", platforms);
+    expect(r).toEqual({ ok: true, input: expect.objectContaining({ interactions }) });
+  });
+
+  // Both wrappers call nonApprovingRuleConflicts under allow-all and refuse a
+  // declining rule at start-up — after /api/initialise has answered 202.
+  it("rejects a declining autoAnswer rule under allow-all, naming the index", () => {
+    const r = splitAgentBlock(
+      {
+        platform: "codex",
+        interactions: {
+          mode: "allow-all",
+          autoAnswer: [
+            { match: { tool: "Read" }, answer: { kind: "allow_once" } },
+            { match: { tool: "Bash" }, answer: { decline: true } },
+          ],
+        },
+      },
+      "codex",
+      platforms,
+    );
+    expect(r).toEqual({
+      ok: false,
+      errors: [
+        {
+          field: "agent.interactions.autoAnswer[1].answer",
+          reason: "must be an approval (decline: true is refused) under interactions.mode allow-all",
+        },
+      ],
+    });
+  });
+
+  it.each(["auto", "ask"])("accepts a declining autoAnswer rule in %s mode", (mode) => {
+    const interactions = { mode, autoAnswer: [{ match: { tool: "Bash" }, answer: { decline: true } }] };
+    const r = splitAgentBlock({ platform: "codex", interactions }, "codex", platforms);
+    expect(r).toEqual({ ok: true, input: expect.objectContaining({ interactions }) });
   });
 
   it.each([

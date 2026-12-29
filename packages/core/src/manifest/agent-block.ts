@@ -110,9 +110,47 @@ function validateInteractions(interactions: Record<string, unknown>, errors: Fie
         break;
       case "autoAnswer":
         if (!Array.isArray(value)) errors.push({ field, reason: "must be a list" });
+        else validateAutoAnswer(value, interactions.mode, errors);
         break;
       default:
         errors.push({ field, reason: "is not an interactions setting" });
     }
   }
+}
+
+/**
+ * The shape of each `autoAnswer` rule, and the one conflict `allow-all` has
+ * with one. Both are things the wrapper refuses after `/api/initialise` has
+ * already answered `202`: a malformed rule is a `TypeError` out of
+ * `resolveInteractionPolicy` while the server is starting, and a declining rule
+ * under `allow-all` is what `nonApprovingRuleConflicts` reports to
+ * `assertNoAllowAllConflict`. Checked here, both are a field-level `400`.
+ *
+ * Only the rule's own frame is judged. What is inside `match` is the wrapper's
+ * vocabulary (`kind`, `risk`, `tool`, `mcpServer`, ...) and Throng does not own
+ * it, so a key or value in there is still the wrapper's to accept or refuse.
+ */
+function validateAutoAnswer(
+  rules: unknown[],
+  mode: unknown,
+  errors: FieldError[],
+): void {
+  rules.forEach((rule, i) => {
+    const field = `agent.interactions.autoAnswer[${i}]`;
+    if (!isObject(rule) || !isObject(rule.match) || !isObject(rule.answer)) {
+      errors.push({ field, reason: "must be an object with match and answer" });
+      return;
+    }
+    // Neither engine can ask anybody under allow-all (claude runs with
+    // bypassPermissions, codex `exec` has no interaction flow at all), so a
+    // rule that declines could never be honoured and the wrapper refuses it
+    // rather than ignoring it. An engine's own deny list is where a tool is
+    // kept out under allow-all.
+    if (mode === "allow-all" && rule.answer.decline === true) {
+      errors.push({
+        field: `${field}.answer`,
+        reason: "must be an approval (decline: true is refused) under interactions.mode allow-all",
+      });
+    }
+  });
 }

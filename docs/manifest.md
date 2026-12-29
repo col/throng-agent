@@ -243,20 +243,17 @@ after `/api/initialise` has already answered `202`, where this is a field-level
 - `agent.claude.permission_mode` present and not `bypassPermissions`.
 - `agent.codex.sandbox_mode` present and not `danger-full-access`.
 - `agent.codex.network_access_enabled: false`.
+- `agent.interactions.autoAnswer[<i>].answer` with `decline: true`: neither
+  engine can ask anybody under `allow-all`, so a rule that denies could never
+  be honoured. Keep a tool out with the engine's own deny list
+  (`agent.claude.disallowed_tools`) instead.
 
-All three are genuinely refused by the wrapper: it checks the settings Throng
-wrote against the mode, so a value the caller chose is a contradiction even when
-it happens to equal the wrapper's own default (`acceptEdits`,
-`workspace-write`). Catching them at validation only moves the refusal from a
-failed boot to the response of the call that caused it.
+The wrapper checks the settings Throng wrote against the mode, so a value the
+caller chose is a contradiction even when it happens to equal the wrapper's own
+default (`acceptEdits`, `workspace-write`, `networkAccessEnabled: false`).
 
 `agent.codex.approval_policy` needs no such rule: the wrapper accepts both its
 values under allow-all, and neither means anything else anyway (see below).
-
-The one conflict still left to start-up is an `autoAnswer` rule that declines
-rather than approves: neither engine can ask anybody under `allow-all`, so such
-a rule is refused by the wrapper at boot, not at validation — core checks only
-that `autoAnswer` is a list.
 
 The rest of the block belongs to the A2A wrapper, is checked for shape here and
 passed through verbatim: `timeoutMs` and `authTimeoutMs` (positive integers; how
@@ -264,6 +261,14 @@ long an unanswered interaction waits in `ask` mode), `onTimeout` (`fail` or
 `deny`) and `autoAnswer` (a list of rules that answer without a person). Throng
 sets none of them. Any other key is
 `agent.interactions.<key>: is not an interactions setting`.
+
+Each `autoAnswer` rule is `{ "match": { … }, "answer": { … } }`, and that frame
+is all this side checks — anything else is
+`agent.interactions.autoAnswer[<i>]: must be an object with match and answer`,
+which is what the wrapper would otherwise throw over while the server was
+already starting. What goes *inside* `match` (`kind`, `risk`, `tool`, `action`,
+`mcpServer`, `mcpTool`) and inside `answer` (`kind`, `optionId`, `decline`) is
+the wrapper's own vocabulary, forwarded unread.
 
 ### `agent.claude`
 
