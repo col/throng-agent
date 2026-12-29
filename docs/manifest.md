@@ -235,24 +235,23 @@ What `allow-all` actually becomes:
   throng and Linear tools callable at all: under `never` Codex cannot prompt for
   approval, so an unapproved MCP tool call simply fails.
 
-A section setting that contradicts the mode is rejected **at validation**, so it
-is a field-level `400` the caller can act on rather than something discovered
-later:
+A section setting that contradicts the mode is rejected **at validation** — the
+wrapper would refuse the same combination at start-up, which is a boot failure
+after `/api/initialise` has already answered `202`, where this is a field-level
+`400` the caller can act on:
 
 - `agent.claude.permission_mode` present and not `bypassPermissions`.
 - `agent.codex.sandbox_mode` present and not `danger-full-access`.
 - `agent.codex.network_access_enabled: false`.
 
-Throng is deliberately stricter than the wrapper here. A wrapper checks the
-*merged* config, where `acceptEdits`, `workspace-write` and
-`network_access_enabled: false` are its own defaults and cannot be told from
-"not set", so it would start on all three; Throng knows the caller wrote them
-and says so. The cases a wrapper does refuse — a `plan` permission mode, a
-`read-only` sandbox — would otherwise fail the boot after `/api/initialise` had
-already answered `202`.
+All three are genuinely refused by the wrapper: it checks the settings Throng
+wrote against the mode, so a value the caller chose is a contradiction even when
+it happens to equal the wrapper's own default (`acceptEdits`,
+`workspace-write`). Catching them at validation only moves the refusal from a
+failed boot to the response of the call that caused it.
 
-`agent.codex.approval_policy` needs no such rule: allow-all sets `never`, and
-neither accepted value means anything else anyway (see below).
+`agent.codex.approval_policy` needs no such rule: the wrapper accepts both its
+values under allow-all, and neither means anything else anyway (see below).
 
 The one conflict still left to start-up is an `autoAnswer` rule that declines
 rather than approves: neither engine can ask anybody under `allow-all`, so such
@@ -376,8 +375,8 @@ half-migrated manifest can never be ambiguous about which half was read. The
 keys and the values are the section's, the error paths differ
 (`agent.permission_mode` rather than `agent.claude.permission_mode`), one
 warning per initialise names the keys that should move, and the resulting config
-is the same but for the one translation below. It is removed one stable image release after the Throng control
-plane ships the v2 shape.
+is the same but for the one translation below. It is removed one stable image
+release after the Throng control plane ships the v2 shape.
 
 There is one behavioural difference. A flat `permission_mode: "bypassPermissions"`
 is translated into `interactions.mode: "allow-all"`. The flat shape predates
@@ -428,10 +427,10 @@ a2a-codex builds every turn's thread with `approvalPolicy: "never"`, coercing
 wrapper's own type calls the value deprecated for exactly that reason. This is
 not an allow-all effect: a task with `interactions.mode: "auto"` and
 `approval_policy: "on-failure"` gets a `200` and still never escalates a failed
-command, because there is nobody in a Throng sandbox to escalate to. The two
-values Codex's own CLI offers for that — `on-request` and `untrusted` — are
-refused by the wrapper at start-up, so the manifest does not accept them
-either.
+command, because there is nobody in a Throng sandbox to escalate to. The value
+that would escalate, Codex's `on-request`, asks a person, so the wrapper refuses
+it at start-up and the manifest does not accept it; `untrusted` is refused for a
+different reason — the Codex CLI dropped it.
 
 The rest is fixed by the adapter, because these are properties of a Throng
 sandbox rather than of a task:
