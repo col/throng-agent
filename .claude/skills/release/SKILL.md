@@ -24,7 +24,7 @@ Releasing throng-agent means **two repositories and two tags**. Doing only the f
 
 Ask for whichever the user did not give:
 
-1. **Version** — default to the next patch after `git tag --sort=-v:refname | head -1`.
+1. **Version** — default to the next patch after `git -c versionsort.suffix=- tag --sort=-v:refname | head -1` (the `versionsort.suffix` setting ranks `v0.5.0` above its own `-beta.N` tags; without it a beta sorts first).
 2. **Channel** — `beta` only, `stable` only, or both. **Always ask.** See the template repo's `README.md` / `AGENTS.md`; promotion is below.
 
 ## Steps
@@ -35,7 +35,7 @@ Ask for whichever the user did not give:
 git branch --show-current              # must be main — stop if not
 git fetch --tags origin
 git status --short                     # no modified/staged TRACKED files
-git rev-parse HEAD origin/main         # must match — the tag must sit on what CI checked out
+git rev-parse HEAD origin/main         # must match — HEAD must be what CI checked; step 2 adds one docs-only commit on top, and the tag goes on that
 gh run list --branch main --limit 3    # CI must be green on HEAD
 ```
 
@@ -50,7 +50,7 @@ Pre-flight ran first on purpose: the green-CI check is on the code commit, and t
 Gather what changed since the last tag of any kind (beta or stable):
 
 ```bash
-prev=$(git tag --sort=-v:refname | head -1)
+prev=$(git describe --tags --abbrev=0)   # nearest tag behind HEAD; not --sort=-v:refname, which ranks v0.5.0-beta.1 above v0.5.0
 git log "$prev"..HEAD --first-parent --format='%h %s'
 gh pr view <n> --json title,body      # for each "Merge pull request #n" in that log
 ```
@@ -62,7 +62,7 @@ Write a new section in `CHANGELOG.md`, directly under the intro paragraph and ab
 | Part | Rule |
 | --- | --- |
 | Heading | Exactly `## vX.Y.Z (YYYY-MM-DD)`, today's date. The version must equal the tag, `v` included. The `release` job matches `## vX.Y.Z ` literally, space included: any other shape gives a release with no changelog text. |
-| Summary | The first paragraph, **one sentence**. It is also the tag's message in step 3. A stable release that follows betas says which it contains ("Contains everything in v0.5.0-beta.1 plus TX-304"). |
+| Summary | The first paragraph: **one short paragraph on a single line**. It becomes the tag's subject in step 3, so keep it short. A stable release that follows betas says which it contains ("Contains everything in v0.5.0-beta.1 plus TX-304"). |
 | Bullets | One per change a caller can notice, each starting with a bold lead-in, in this order: **Breaking**, **Manifest**, **Claude**, **Codex**, **Image**, **npm** (e.g. `- **Codex:** …`). Breaking changes always come first, as `- **Breaking:** …`. Leave out internal-only changes (CI, refactors, dev docs, test renames) unless they change what the release contains: an image base change is in. |
 | Prereleases | Get entries too: they are shipped artifacts. A `-beta.N` section covers the changes since the previous tag of any kind. |
 | Nothing to say | A release cut only to prove the pipeline gets the summary and no bullets, saying so (see `v0.4.3-beta.1`). |
@@ -77,14 +77,17 @@ git commit -m "docs: changelog for vX.Y.Z"
 git push origin main
 ```
 
+If the push is rejected, someone merged after pre-flight: stop. Set the entry aside (`git reset --soft HEAD~1 && git stash`, since `git pull --ff-only` refuses while your local commit is on top), `git pull --ff-only`, re-run step 1 (including CI on the new HEAD), `git stash pop`, re-check the range and the entry against the new commits, then commit and push again. Never force-push `main`.
+
 No co-author trailer: this is bookkeeping, like the template repo's pin commit in step 5, and it is the one push to this repo's `main` the skill makes. Do not pause for the user's approval of the text; it goes in the report. A fix afterwards is a normal PR, and that PR does not update the GitHub release, whose body was built from the tagged commit: after merging it, also run `scripts/release-body.sh vX.Y.Z > /tmp/body.md` on the updated `main` (it prints the header line and the section) and `gh release edit vX.Y.Z --notes-file /tmp/body.md`. That replaces the whole body, so GitHub's generated notes drop out unless you paste them back in.
 
 ### 3. Tag and push (here)
 
-Tag the changelog commit you just pushed, **immediately**: nothing else goes on `main` between step 2 and this. Use an **annotated** tag whose message is one line, the new section's summary sentence. The detail is in `CHANGELOG.md`.
+Tag the changelog commit you just pushed, **immediately**: nothing else goes on `main` between step 2 and this. Use an **annotated** tag whose message is one line, the new section's summary. The detail is in `CHANGELOG.md`.
 
 ```bash
-git rev-parse HEAD origin/main         # must match, and HEAD must be the "docs: changelog for vX.Y.Z" commit
+git rev-parse HEAD origin/main         # must match
+git log -1 --format=%s                 # must print: docs: changelog for vX.Y.Z
 git tag -a vX.Y.Z -m "vX.Y.Z — <summary>"
 git push origin vX.Y.Z
 ```
@@ -248,4 +251,4 @@ Image `0.4.1` (like `0.4.0`) is built through `throng-agent setup` and has not b
 - About to turn on the trusted publisher's "allow npm publish" toggle, or otherwise route around the approval step.
 - About to bump a version in any `package.json` as part of a release.
 - About to print a template id, build id, E2B team namespace or sandbox host, or to bypass the redacting logger.
-- Working tree dirty, branch is not `main`, or CI is not green.
+- Working tree dirty, branch is not `main`, or CI is not green on the commit pre-flight checked. (The CI run that step 2's push starts is on the changelog commit; it is not what pre-flight checks, and you need not wait for it before tagging.)
