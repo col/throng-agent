@@ -7,7 +7,8 @@ on:
 # One tarball per release: `pack` builds dist-release/throng-agent.tgz once, with
 # the tag's version stamped in, and both `image` and `npm` consume that artifact.
 # So the image and the npm package ship byte-identical files, and
-# `throng-agent --version` in the image reports the tag.
+# `throng-agent --version` in the image reports the tag. `release` attaches that
+# same tarball to the GitHub release.
 jobs:
   pack:
     runs-on: ubuntu-latest
@@ -150,3 +151,57 @@ jobs:
               echo '```'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Creates the GitHub release for the tag: the CHANGELOG.md section (plus an
+  # image header line, see scripts/release-body.sh) and GitHub's generated notes,
+  # with the tarball attached. A prerelease tag is flagged --prerelease.
+  #
+  # Needs `image` so a release record never points at an image that is not on
+  # GHCR. Does not need `npm`: that job is optional (gated on a variable) and can
+  # fail for reasons unrelated to the release, and must not block the record.
+  #
+  # The start tag for the generated notes is explicit: left to GitHub, a
+  # prerelease compares against the last published *release*, which can be months
+  # back. A prerelease starts at the nearest earlier tag; a stable release at the
+  # previous stable tag, so its PR list covers the betas it contains.
+  #
+  # A tag with no changelog section still gets a release (header and generated
+  # notes only). Re-running for a tag whose release exists skips, not fails.
+  release:
+    needs: [pack, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-release
+          path: dist-release/
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --json url --jq .url 2>/dev/null; then
+            echo "Release $TAG already exists; nothing to do."
+            {
+              echo "### Released $TAG"
+              gh release view "$TAG" --json url --jq .url
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          scripts/release-body.sh "$TAG" > body.md
+          PRERELEASE=()
+          case "$TAG" in *-*) PRERELEASE=(--prerelease) ;; esac
+          START_ARGS=()
+          case "$TAG" in
+            *-*) START=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null) || START= ;;
+            *) START=$(git describe --tags --abbrev=0 --exclude='*-*' "$TAG^" 2>/dev/null) || START= ;;
+          esac
+          if [ -n "$START" ]; then START_ARGS=(--notes-start-tag "$START"); fi
+          gh release create "$TAG" --title "$TAG" --notes-file body.md --generate-notes \
+            "${START_ARGS[@]}" "${PRERELEASE[@]}" dist-release/throng-agent.tgz
+          echo "### Released $TAG" >> "$GITHUB_STEP_SUMMARY"
+          gh release view "$TAG" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

@@ -49,14 +49,15 @@ the workspace picks up any `throng-agent*` directory automatically.
 
 ## Workspace commands
 
-Tooling is npm workspaces + [Turborepo](https://turbo.build) + [Changesets](https://github.com/changesets/changesets).
+Tooling is npm workspaces + [Turborepo](https://turbo.build).
 
 ```bash
 npm run build       # turbo run build across all packages
 npm run typecheck   # turbo run typecheck
 npm test            # turbo run test
-npm run changeset   # record a version bump / changelog entry
 ```
+
+Releases are described in [`CHANGELOG.md`](https://github.com/col/throng-agent/blob/main/CHANGELOG.md), one section per tag, written by the release skill (`.claude/skills/release/SKILL.md`) when the release is cut. The version lives only in the git tag.
 
 ### Installing
 

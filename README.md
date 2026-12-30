@@ -120,6 +120,8 @@ npm test
 
 [docs/development.md](https://github.com/col/throng-agent/blob/main/docs/development.md) covers the packages in this repo, adding an engine, and running the prebuilt image standalone with `docker run`.
 
+Releases are listed in [CHANGELOG.md](https://github.com/col/throng-agent/blob/main/CHANGELOG.md) and on the [releases page](https://github.com/col/throng-agent/releases).
+
 ## Licence
 
 [MIT](https://github.com/col/throng-agent/blob/main/LICENSE)
