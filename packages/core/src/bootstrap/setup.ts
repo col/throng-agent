@@ -30,6 +30,10 @@ const REDACTED = "[REDACTED]";
 export interface SetupOptions {
   env?: NodeJS.ProcessEnv;
   secretValues?: readonly string[];
+  /** Fires before command `index` (0-based) runs. */
+  onStepStart?: (index: number, startedAt: Date) => void;
+  /** Fires after command `index` exits, including the failing one; not for commands after a failure. */
+  onStepFinish?: (index: number, durationMs: number, exitCode: number) => void;
 }
 
 /**
@@ -137,8 +141,10 @@ export async function runSetupCommands(
     const safeCommand = redactSecrets(command, secretValues);
     log.info("setup command starting", { step, command: safeCommand, cwd });
     const startedAt = Date.now();
+    opts.onStepStart?.(index, new Date(startedAt));
     const { code, signal, output } = await runOne(cwd, command, env);
     const durationMs = Date.now() - startedAt;
+    opts.onStepFinish?.(index, durationMs, code);
 
     if (code !== 0) {
       // Full output at ERROR — the message carries only the tail, and a truncated

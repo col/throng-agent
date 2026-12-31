@@ -29,6 +29,31 @@ describe("runSetupCommands", () => {
     expect(r.ok).toBe(true);
   });
 
+  it("reports each step's start and finish in order", async () => {
+    const calls: unknown[][] = [];
+    const r = await runSetupCommands(tmp(), ["true", "true"], {
+      onStepStart: (i, startedAt) => calls.push(["start", i, startedAt]),
+      onStepFinish: (i, durationMs, code) => calls.push(["finish", i, durationMs, code]),
+    });
+    expect(r.ok).toBe(true);
+    expect(calls.map((c) => [c[0], c[1]])).toEqual([["start", 0], ["finish", 0], ["start", 1], ["finish", 1]]);
+    expect(calls[0]![2]).toBeInstanceOf(Date);
+    expect(calls[2]![2]).toBeInstanceOf(Date);
+    expect(calls[1]![2] as number).toBeGreaterThanOrEqual(0);
+    expect(calls[1]![3]).toBe(0);
+    expect(calls[3]![3]).toBe(0);
+  });
+
+  it("reports a failing step and nothing after it", async () => {
+    const calls: unknown[][] = [];
+    const r = await runSetupCommands(tmp(), ["true", "exit 3", "true"], {
+      onStepStart: (i) => calls.push(["start", i]),
+      onStepFinish: (i, _d, code) => calls.push(["finish", i, code]),
+    });
+    expect(r).toMatchObject({ ok: false, code: 3 });
+    expect(calls).toEqual([["start", 0], ["finish", 0, 0], ["start", 1], ["finish", 1, 3]]);
+  });
+
   it("captures the failing command's output for the caller", async () => {
     const r = await runSetupCommands(tmp(), ["echo boom-stdout; echo boom-stderr >&2; exit 2"]);
     expect(r.ok).toBe(false);
