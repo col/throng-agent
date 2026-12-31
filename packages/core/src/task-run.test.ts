@@ -223,6 +223,24 @@ describe("TaskRun", () => {
     expect(d.runSetupCommands).toHaveBeenCalledWith("/home/user/workspace/y", ["mise install"], expect.anything());
   });
 
+  it("wires setup callbacks into status", async () => {
+    const d = deps({
+      runSetupCommands: vi.fn(async (_cwd, _cmds, opts) => {
+        opts?.onStepStart?.(0, new Date("2026-12-31T01:00:00.000Z"));
+        opts?.onStepFinish?.(0, 5, 0);
+        return { ok: true };
+      }),
+    });
+    const tr = new TaskRun(d, { claude: adapter() });
+    await tr.initialise({ ...okPayload, setup_commands: ["super-secret-cmd"] });
+    await settle();
+    const status = tr.lifecycle.status();
+    expect(status.setup?.steps).toEqual([
+      { started_at: "2026-12-31T01:00:00.000Z", duration_ms: 5, exit_code: 0 },
+    ]);
+    expect(JSON.stringify(status)).not.toContain("super-secret-cmd");
+  });
+
   // The whole point of the feature: an agent asked to create a project from
   // scratch has nothing to clone. `ensureWorkspace` is re-asserted here even
   // though the one-repo test above already covers it, because this is the case
@@ -599,6 +617,27 @@ describe("TaskRun.initialise from prepared", () => {
     expect(claude.createA2AServer).toHaveBeenCalledOnce();
     expect(second.ok).toBe(false);
     if (!second.ok) expect("already" in second && second.already).toBe(true);
+  });
+
+  // The restored sandbox still holds the snapshot build's steps; they must be
+  // gone the moment the new initialise is accepted, before its own setup runs.
+  it("a snapshot-restored run clears old steps on initialise", async () => {
+    const d = deps({
+      runSetupCommands: vi.fn(async (_cwd, _cmds, opts) => {
+        opts?.onStepStart?.(0, new Date());
+        opts?.onStepFinish?.(0, 5, 0);
+        return { ok: true };
+      }),
+    });
+    const tr = new TaskRun(d, { claude: adapter() });
+    await tr.prepare({ ...preparePayload, setup_commands: ["mise install"] });
+    await settle();
+    expect(tr.lifecycle.status().state).toBe("prepared");
+    expect(tr.lifecycle.status().setup?.steps).toHaveLength(1);
+
+    await tr.initialise(okPayload);
+    expect(tr.lifecycle.status().setup).toBeUndefined();
+    await settle();
   });
 
   it("re-syncs repos and re-runs setup on the restored workspace", async () => {

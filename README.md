@@ -89,7 +89,7 @@ The control API, on `CONTROL_PORT`:
 | Endpoint | |
 | --- | --- |
 | `GET /healthz` | `{"status":"ok"}` once the server is listening. |
-| `GET /api/status` | The task's state: `uninitialised`, `booting`, `cloning`, `setup`, `prepared`, `ready` or `failed` (with the error). |
+| `GET /api/status` | The task's state: `uninitialised`, `booting`, `cloning`, `setup`, `prepared`, `ready` or `failed` (with the error), and, once setup starts, `setup.steps`: each setup command's `started_at`, `duration_ms` and `exit_code`, in manifest order. |
 | `POST /api/initialise` | Takes a manifest, clones the repositories, runs the setup commands and starts the agent. Answers `202`, then poll `/api/status` for `ready`. |
 | `POST /api/prepare` | Clones and sets up the workspace without starting an agent, so the sandbox can be snapshotted and reused for every task in a project. |
 

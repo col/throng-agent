@@ -638,6 +638,14 @@ default path does this — the image configures only `throng-creds`, whose `stor
 mode discards what git hands it — so this is a property of the commands a project
 supplies, and worth checking before enabling snapshots for one.
 
+Once setup starts, `GET /api/status` also reports per-command progress, in
+manifest order and without command text; the steps stay in every later state and
+are cleared when a new initialise or prepare is accepted:
+
+```json
+{"state": "setup", "setup": {"steps": [{"started_at": "2026-12-31T01:00:00.000Z", "duration_ms": 1200, "exit_code": 0}, {"started_at": "2026-12-31T01:00:01.200Z"}]}}
+```
+
 `prepared` is a rest state, not a failure state: a sandbox restored from a
 snapshot resumes there and accepts exactly one `/api/initialise`, which is what
 configures the agent for a specific task. A second one still gets a `409`.
