@@ -536,6 +536,7 @@ export class TaskRun {
     phase: Phase = "boot",
   ): Promise<void> {
     this.lifecycle.set("setup");
+    this.lifecycle.beginSetup();
     // Setup commands run WITH working git and gh, because the credential config
     // is already in place. See describeSetupFailure: their output is redacted
     // before it leaves this process.
@@ -549,6 +550,8 @@ export class TaskRun {
     const setup = await this.deps.runSetupCommands(cwd, manifest.setup_commands, {
       env: { ...process.env, ...vars },
       secretValues,
+      onStepStart: (i, d) => this.lifecycle.stepStarted(i, d),
+      onStepFinish: (i, ms, code) => this.lifecycle.stepFinished(i, ms, code),
     });
     if (!setup.ok) {
       // `describeSetupFailure` carries the failing command, a decoded signal exit

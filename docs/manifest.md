@@ -628,6 +628,14 @@ credentials and never starts the A2A server. A second `/api/prepare` is a `409`,
 which the control plane treats as success, because the job that drives it has to
 be safe to retry.
 
+Once setup starts, `GET /api/status` also reports per-command progress, in
+manifest order and without command text; the steps stay in every later state and
+are cleared when a new initialise or prepare is accepted:
+
+```json
+{"state": "setup", "setup": {"steps": [{"started_at": "2026-12-31T01:00:00.000Z", "duration_ms": 1200, "exit_code": 0}, {"started_at": "2026-12-31T01:00:01.200Z"}]}}
+```
+
 That wipe covers what the agent runtime itself writes — `$HOME/.throng` — and
 nothing else. `setup_commands` run **with live credentials by design**, so
 anything one of them chooses to persist elsewhere in `$HOME` (an `~/.npmrc` with
