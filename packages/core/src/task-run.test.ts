@@ -637,6 +637,7 @@ describe("TaskRun.initialise from prepared", () => {
 
     await tr.initialise(okPayload);
     expect(tr.lifecycle.status().setup).toBeUndefined();
+    await settle();
   });
 
   it("re-syncs repos and re-runs setup on the restored workspace", async () => {

@@ -73,6 +73,13 @@ describe("Lifecycle", () => {
       });
     });
 
+    it("ignores a step that would leave a gap", () => {
+      const l = new Lifecycle();
+      l.beginSetup();
+      l.stepStarted(2, d);
+      expect(l.status().setup?.steps).toEqual([]);
+    });
+
     it("set('booting') clears steps", () => {
       const l = new Lifecycle();
       l.beginSetup();

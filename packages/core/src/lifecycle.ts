@@ -44,7 +44,8 @@ export class Lifecycle {
   }
 
   stepStarted(index: number, startedAt: Date): void {
-    if (!this.steps) return;
+    // Only the next index or an existing one: a gap would serialise a sparse array.
+    if (!this.steps || !Number.isInteger(index) || index < 0 || index > this.steps.length) return;
     this.steps[index] = { started_at: startedAt.toISOString() };
   }
 
