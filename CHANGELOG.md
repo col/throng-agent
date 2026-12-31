@@ -2,6 +2,13 @@
 
 What each release of throng-agent changes, newest first. The version is the git tag; the same version is the `ghcr.io/col/throng-agent` image tag and the `@throng/agent` npm version.
 
+## v0.5.1 (2026-12-31)
+
+Per-command setup progress in GET /api/status (TX-327), and a GitHub release with a changelog for every tag (TX-319).
+
+- **Status:** once setup starts, `GET /api/status` reports `setup.steps`: each setup command's `started_at`, `duration_ms` and `exit_code`, in manifest order. Entries carry no command text, are kept after setup in every later state, and are cleared when a new initialise or prepare is accepted, so a sandbox restored from a snapshot never reports the snapshot build's steps.
+- **npm:** each release now has a GitHub release with its changelog section and the `throng-agent.tgz` tarball attached.
+
 ## v0.5.0 (2026-12-30)
 
 First stable 0.5.x: the v2 agent block and Codex parity, wrapper bumps, and per-turn run options for Claude. Contains everything in v0.5.0-beta.1 plus TX-304.
