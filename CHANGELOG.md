@@ -2,10 +2,6 @@
 
 What each release of throng-agent changes, newest first. The version is the git tag; the same version is the `ghcr.io/col/throng-agent` image tag and the `@throng/agent` npm version.
 
-## Unreleased
-
-- **Status:** GET /api/status reports per-command setup progress as setup.steps (TX-327).
-
 ## v0.5.0 (2026-12-30)
 
 First stable 0.5.x: the v2 agent block and Codex parity, wrapper bumps, and per-turn run options for Claude. Contains everything in v0.5.0-beta.1 plus TX-304.
